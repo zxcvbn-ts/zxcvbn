@@ -57,8 +57,7 @@ export default class Options {
   public dictionaryMaxWordSizes: Record<string, number> = {}
 
   private cachedRankedDictionaries:
-    | Record<string, Record<string, number>>
-    | undefined
+    Record<string, Record<string, number>> | undefined
 
   public translations: TranslationKeys = translationKeys
 

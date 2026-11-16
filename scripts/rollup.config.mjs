@@ -34,6 +34,9 @@ const defaultConfig = {
       extensions: ['.ts'],
       babelHelpers: 'bundled',
       babelrc: false,
+      // rollup chains the typescript sourcemap itself; without this babel tries to
+      // load the `//# sourceMappingURL=*.js.map` comment from disk, which doesn't exist
+      inputSourceMap: false,
     }),
     process.env.NODE_ENV === 'production' ? terser() : null,
   ],

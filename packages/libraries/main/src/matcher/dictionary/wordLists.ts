@@ -45,10 +45,12 @@ export const createUserInputsOptions = (
   let rankedDictionary: Record<string, number> | undefined
   return {
     wordIndex: new WordIndex([{ name: 'userInputs', words: sanitizedInputs }]),
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     get rankedDictionary() {
       rankedDictionary ??= buildRankedDictionary(sanitizedInputs)
       return rankedDictionary
     },
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     rankedDictionaryMaxWordSize: maxWordSize,
   }
 }
