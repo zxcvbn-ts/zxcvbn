@@ -1,12 +1,16 @@
 // Compares the speed of the original zxcvbn, published @zxcvbn-ts/core versions and this
 // checkout. Every measurement runs in its own plain node process, see ./worker.ts.
 //
-// Prints one markdown table, --json also keeps median, p95 and average scores.
+// Every scenario is measured in --runs separate processes, interleaved across the targets,
+// and reported as the median of the per-process medians with its spread between processes.
+//
+// Prints one markdown table, --json also keeps mean, p95, average scores and every run.
 // --compact ("yarn -s benchmark:silent") measures the same but prints as little as possible
 // for AI agents, without progress, scenario descriptions and table padding.
 //
 //   yarn benchmark [--targets local,4.2.0] [--scenarios common,long]
-//                  [--time 2000] [--warmup 500] [--startup-runs 5] [--baseline "zxcvbn 4.4.2"]
+//                  [--time 2000] [--warmup 500] [--runs 3] [--min-passes 3]
+//                  [--startup-runs 5] [--baseline "zxcvbn 4.4.2"]
 //                  [--timeout 60] [--json out.json] [--compact]
 import { execFileSync, spawnSync } from 'node:child_process'
 import {
@@ -33,6 +37,10 @@ const { values: args } = parseArgs({
     'scenarios': { type: 'string' },
     'time': { type: 'string', default: '2000' },
     'warmup': { type: 'string', default: '500' },
+    // processes per target and scenario, a single process varies by its JIT decisions
+    'runs': { type: 'string', default: '3' },
+    // passes over the scenario's passwords per process, even when --time is used up earlier
+    'min-passes': { type: 'string', default: '3' },
     'startup-runs': { type: 'string', default: '5' },
     'baseline': { type: 'string' },
     // seconds per measuring process, old versions take minutes for some inputs
@@ -155,14 +163,35 @@ const runWorker = (workerArgs: string[]): unknown => {
 const median = (values: number[]) =>
   [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
 
-const measureStartup = (target: Target): StartupResult => {
-  const runs = Array.from({ length: Number(args['startup-runs']) }, () => {
-    const result = runWorker(['startup', target.name])
-    if (result === undefined) {
-      throw new Error(`Startup of ${target.name} timed out`)
-    }
-    return result as StartupResult
-  })
+// Every round runs each target once and the order flips between rounds, so thermal
+// throttling and background load drift hit all targets alike instead of the last ones.
+// A target that timed out is left out of the remaining rounds and the results.
+const interleave = <T>(
+  selectedTargets: Target[],
+  rounds: number,
+  run: (target: Target, round: number) => T | undefined,
+) => {
+  const results = new Map<Target, T[]>(
+    selectedTargets.map((target) => [target, []]),
+  )
+  for (let round = 0; round < rounds; round += 1) {
+    const order =
+      round % 2 === 0 ? selectedTargets : [...selectedTargets].reverse()
+    order
+      .filter((target) => results.has(target))
+      .forEach((target) => {
+        const result = run(target, round)
+        if (result === undefined) {
+          results.delete(target)
+        } else {
+          results.get(target)!.push(result)
+        }
+      })
+  }
+  return results
+}
+
+const summarizeStartup = (runs: StartupResult[]): StartupResult => {
   const initMs = runs.map((run) => run.initMs)
   return {
     loadMs: median(runs.map((run) => run.loadMs)),
@@ -170,6 +199,29 @@ const measureStartup = (target: Target): StartupResult => {
     firstCheckMs: median(runs.map((run) => run.firstCheckMs)),
     heapMb: median(runs.map((run) => run.heapMb)),
     dictionaryWords: runs[0].dictionaryWords,
+  }
+}
+
+interface ThroughputSummary {
+  // medians over the processes of each process's own value
+  medianUs: number
+  meanUs: number
+  p95Us: number
+  // half the range of the per-process medians, relative to medianUs
+  spreadPercent: number
+  runs: ThroughputResult[]
+}
+
+const summarizeThroughput = (runs: ThroughputResult[]): ThroughputSummary => {
+  const medians = runs.map((run) => run.medianUs)
+  const medianUs = median(medians)
+  return {
+    medianUs,
+    meanUs: median(runs.map((run) => run.meanUs)),
+    p95Us: median(runs.map((run) => run.p95Us)),
+    spreadPercent:
+      ((Math.max(...medians) - Math.min(...medians)) / 2 / medianUs) * 100,
+    runs,
   }
 }
 
@@ -210,18 +262,42 @@ const compareToBaseline = (
     : `${formatNumber(1 / ratio, 2)}x slower`
 }
 
-// a value with its comparison to the baseline in one cell
+// a single process has no spread to show
+const formatSpread = (
+  spreadPercent: number | undefined,
+  format: (value: number) => string,
+) =>
+  spreadPercent === undefined || Number(args.runs) < 2
+    ? ''
+    : ` ±${format(spreadPercent)}%`
+
+// one table column: a value per target and, for scenarios, its spread between processes
+interface Column {
+  values: Map<Target, number>
+  spreads?: Map<Target, number>
+}
+
+// a value with its spread and comparison to the baseline in one cell
 const formatWithBaseline = (
-  values: Map<Target, number>,
+  { values, spreads }: Column,
   target: Target,
   baseline: string,
 ) =>
   values.has(target)
-    ? `${formatNumber(values.get(target)!)} (${compareToBaseline(values, target, baseline)})`
+    ? `${formatNumber(values.get(target)!)}${formatSpread(spreads?.get(target), formatNumber)} (${compareToBaseline(values, target, baseline)})`
     : `timed out (> ${args.timeout} s)`
 
 const mapValues = <T>(results: Map<Target, T>, value: (result: T) => number) =>
   new Map([...results].map(([target, result]) => [target, value(result)]))
+
+const scenarioMedians = (
+  throughput: ReturnType<typeof measure>['throughput'],
+) =>
+  throughput.map(({ scenario, results }) => ({
+    scenario,
+    values: mapValues(results, (result) => result.medianUs),
+    spreads: mapValues(results, (result) => result.spreadPercent),
+  }))
 
 const printResults = (
   startup: Map<Target, StartupResult>,
@@ -229,10 +305,7 @@ const printResults = (
   baseline: string,
 ) => {
   const loadMs = mapValues(startup, (result) => result.loadMs)
-  const meanUs = throughput.map(({ scenario, results }) => ({
-    scenario,
-    values: mapValues(results, (result) => result.meanUs),
-  }))
+  const medianUs = scenarioMedians(throughput)
   printTable(
     [...startup].map(([target, result]) => ({
       'target': target.name,
@@ -246,12 +319,12 @@ const printResults = (
           : formatNumber(result.loadMs - result.initMs),
       'init factory ms':
         result.initMs === undefined ? '-' : formatNumber(result.initMs),
-      'startup ms': formatWithBaseline(loadMs, target, baseline),
+      'startup ms': formatWithBaseline({ values: loadMs }, target, baseline),
       'first check ms': formatNumber(result.firstCheckMs, 2),
       ...Object.fromEntries(
-        meanUs.map(({ scenario, values }) => [
-          `${scenario.name} µs`,
-          formatWithBaseline(values, target, baseline),
+        medianUs.map((column) => [
+          `${column.scenario.name} µs`,
+          formatWithBaseline(column, target, baseline),
         ]),
       ),
     })),
@@ -267,7 +340,7 @@ const formatCompactNumber = (value: number) => {
 
 // a value and, unlike formatWithBaseline, its time relative to the baseline as a plain factor
 const formatCompactCell = (
-  values: Map<Target, number>,
+  { values, spreads }: Column,
   target: Target,
   baseline: string,
 ) => {
@@ -276,9 +349,10 @@ const formatCompactCell = (
     return 't/o'
   }
   const baselineValue = [...values].find(([{ name }]) => name === baseline)?.[1]
+  const spread = formatSpread(spreads?.get(target), formatCompactNumber)
   return target.name === baseline || baselineValue === undefined
-    ? formatCompactNumber(value)
-    : `${formatCompactNumber(value)} ${formatCompactNumber(value / baselineValue)}x`
+    ? `${formatCompactNumber(value)}${spread}`
+    : `${formatCompactNumber(value)} ${formatCompactNumber(value / baselineValue)}x${spread}`
 }
 
 const printCompactResults = (
@@ -287,10 +361,7 @@ const printCompactResults = (
   baseline: string,
 ) => {
   const loadMs = mapValues(startup, (result) => result.loadMs)
-  const meanUs = throughput.map(({ scenario, results }) => ({
-    scenario,
-    values: mapValues(results, (result) => result.meanUs),
-  }))
+  const medianUs = scenarioMedians(throughput)
   const rows = [...startup].map(([target, result]) =>
     [
       target.name.replace('@zxcvbn-ts ', ''),
@@ -302,16 +373,14 @@ const printCompactResults = (
           : result.loadMs - result.initMs,
       ),
       result.initMs === undefined ? '-' : formatCompactNumber(result.initMs),
-      formatCompactCell(loadMs, target, baseline),
+      formatCompactCell({ values: loadMs }, target, baseline),
       formatCompactNumber(result.firstCheckMs),
-      ...meanUs.map(({ values }) =>
-        formatCompactCell(values, target, baseline),
-      ),
+      ...medianUs.map((column) => formatCompactCell(column, target, baseline)),
     ].join('|'),
   )
   console.info(
     [
-      `target|words|heapMB|importMs|initMs|startupMs|firstCheckMs|${meanUs
+      `target|words|heapMB|importMs|initMs|startupMs|firstCheckMs|${medianUs
         .map(({ scenario }) => `${scenario.name}Us`)
         .join('|')}`,
       ...rows,
@@ -340,30 +409,52 @@ const selectTargets = () => {
 }
 
 const measure = (selectedTargets: Target[], scenarios: Scenario[]) => {
-  const startup = new Map<Target, StartupResult>()
-  selectedTargets.forEach((target) => {
-    logProgress(`startup: ${target.name}`)
-    startup.set(target, measureStartup(target))
-  })
+  const startupRuns = Number(args['startup-runs'])
+  const startupResults = interleave(
+    selectedTargets,
+    startupRuns,
+    (target, round) => {
+      logProgress(`startup: ${target.name} (${round + 1}/${startupRuns})`)
+      const result = runWorker(['startup', target.name])
+      if (result === undefined) {
+        throw new Error(`Startup of ${target.name} timed out`)
+      }
+      return result as StartupResult
+    },
+  )
+  const startup = new Map(
+    [...startupResults].map(([target, runs]) => [
+      target,
+      summarizeStartup(runs),
+    ]),
+  )
 
+  const runs = Number(args.runs)
   const throughput = scenarios.map((scenario) => {
-    const results = new Map<Target, ThroughputResult>()
-    selectedTargets.forEach((target) => {
-      logProgress(`${scenario.name}: ${target.name}`)
+    const results = interleave(selectedTargets, runs, (target, round) => {
+      logProgress(`${scenario.name}: ${target.name} (${round + 1}/${runs})`)
       const result = runWorker([
         'throughput',
         target.name,
         scenario.name,
         args.time,
         args.warmup,
+        args['min-passes'],
       ])
       if (result === undefined) {
         logProgress(`  timed out after ${args.timeout} s`)
-        return
       }
-      results.set(target, result as ThroughputResult)
+      return result as ThroughputResult | undefined
     })
-    return { scenario, results }
+    return {
+      scenario,
+      results: new Map(
+        [...results].map(([target, targetRuns]) => [
+          target,
+          summarizeThroughput(targetRuns),
+        ]),
+      ),
+    }
   })
 
   return { startup, throughput }
@@ -416,7 +507,7 @@ const writeJson = (
 const printLegend = (scenarios: Scenario[]) => {
   if (args.compact) {
     console.info(
-      `Nx: time relative to baseline, <1 is faster; t/o: over ${args.timeout} s`,
+      `scenario columns: median µs per check; Nx: time relative to baseline, <1 is faster; ±: spread between ${args.runs} processes; t/o: over ${args.timeout} s`,
     )
     return
   }
@@ -426,10 +517,11 @@ const printLegend = (scenarios: Scenario[]) => {
   console.info(
     '- startup: median of fresh processes, import + init factory (setOptions before 4.x)',
   )
+  console.info(
+    `- scenarios: median per check over ${args.runs} interleaved processes, ± is half the range between them`,
+  )
   scenarios.forEach(({ name, description, passwords }) => {
-    console.info(
-      `- ${name} µs: mean per check, ${description} (${passwords.length} passwords)`,
-    )
+    console.info(`- ${name} µs: ${description} (${passwords.length} passwords)`)
   })
 }
 
@@ -441,7 +533,7 @@ const main = () => {
   const baseline = args.baseline ?? selectedTargets[0].name
 
   console.info(
-    `Node ${process.version} on ${os.cpus()[0].model}, ${args.time} ms per scenario, baseline "${baseline}"`,
+    `Node ${process.version} on ${os.cpus()[0].model}, ${args.time} ms per scenario x ${args.runs} runs, baseline "${baseline}"`,
   )
   printLegend(scenarios)
 

@@ -93,10 +93,7 @@ export const targets: Target[] = [
       return { check: (password) => zxcvbn(password), dictionaryWords: 0 }
     },
   },
-  publishedTarget(1, '1.2.0'),
-  publishedTarget(2, '2.2.1'),
-  publishedTarget(3, '3.0.4'),
-  publishedTarget(4, '4.2.0'),
+  publishedTarget(4, '4.3.0'),
   {
     name: 'local',
     description: 'the dist builds of this checkout (run "yarn build" first)',
