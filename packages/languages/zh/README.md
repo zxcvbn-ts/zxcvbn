@@ -4,14 +4,16 @@
 [![bundle size](https://badgen.net/bundlephobia/minzip/@zxcvbn-ts/language-zh)](https://bundlephobia.com/package/@zxcvbn-ts/language-zh)
 [![license](https://badgen.net/npm/license/@zxcvbn-ts/language-zh)](https://github.com/zxcvbn-ts/zxcvbn/blob/master/LICENSE.txt)
 
-Chinese dictionaries and feedback translations for [zxcvbn-ts](https://github.com/zxcvbn-ts/zxcvbn), a realistic password strength estimator.
+Chinese (Simplified) dictionaries and feedback translations for [zxcvbn-ts](https://github.com/zxcvbn-ts/zxcvbn), a realistic password strength estimator.
+
+The feedback translations are written in Simplified Chinese (zh-Hans), not Traditional Chinese. The dictionaries contain Mandarin words romanized as pinyin, since that is how they get typed into a password field.
 
 📖 **[Documentation](https://zxcvbn-ts.github.io/zxcvbn/)** · [Languages guide](https://zxcvbn-ts.github.io/zxcvbn/guide/languages/) · [Demo](https://zxcvbn-ts.github.io/zxcvbn/demo/)
 
 ## What's included
 
 - `dictionary`: `commonWords-zh`, `firstnames-zh`, `lastnames-zh`, `wikipedia-zh`, word sequence lists. Passwords built from these words are recognized and get a lower score.
-- `translations`: the warnings and suggestions returned in `result.feedback`, in Chinese.
+- `translations`: the warnings and suggestions returned in `result.feedback`, in Simplified Chinese.
 
 Use it together with [`@zxcvbn-ts/language-common`](https://www.npmjs.com/package/@zxcvbn-ts/language-common), which provides the common password list and the keyboard adjacency graphs. You can combine several language packages by spreading more dictionaries into `dictionary`.
 
@@ -45,7 +47,7 @@ const zxcvbn = new ZxcvbnFactory(options)
 
 const result = zxcvbn.check('somePassword')
 console.log(result.score) // 0 (weak) to 4 (strong)
-console.log(result.feedback) // { warning, suggestions } in Chinese
+console.log(result.feedback) // { warning, suggestions } in Simplified Chinese
 ```
 
 The dictionaries are fairly large. To keep them out of your main bundle, see [lazy loading](https://zxcvbn-ts.github.io/zxcvbn/guide/lazy-loading/).
