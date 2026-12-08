@@ -3,7 +3,13 @@
 // so after a failure the fix is to run it again. Versions and changelogs are prepared
 // by the release skill in .claude/skills/release.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs'
 import path from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import {
@@ -265,18 +271,36 @@ const tagAndPush = (plans: PackagePlan[], branch: string) => {
   }
 }
 
+// npm packs a license file only from the package folder, and the packages
+// share the one at the repository root
+const publishPackage = (plan: PackagePlan) => {
+  const dir = path.join(root, plan.dir)
+  const hasLicense = readdirSync(dir).some((file) =>
+    /^licen[cs]e(\.|$)/i.test(file),
+  )
+  const license = path.join(dir, 'LICENSE.txt')
+  if (!hasLicense) {
+    copyFileSync(path.join(root, 'LICENSE.txt'), license)
+  }
+  try {
+    // inherited stdio so npm can prompt for a one-time password or a browser login
+    return run(
+      'npm',
+      ['publish', '--tag', plan.distTag, '--registry', registry],
+      dir,
+    )
+  } finally {
+    if (!hasLicense) {
+      rmSync(license)
+    }
+  }
+}
+
 const publish = (plans: PackagePlan[]) => {
   const published: string[] = []
   for (const plan of plans) {
     console.info(`\nPublishing ${plan.tagName} as "${plan.distTag}"`)
-    // inherited stdio so npm can prompt for a one-time password or a browser login
-    if (
-      !run(
-        'npm',
-        ['publish', '--tag', plan.distTag, '--registry', registry],
-        path.join(root, plan.dir),
-      )
-    ) {
+    if (!publishPackage(plan)) {
       return { published, failed: plan, left: plans.slice(published.length) }
     }
     published.push(plan.tagName)
