@@ -160,6 +160,45 @@ const longPasswords = (random: () => number) =>
     repeatTo('19840523', length),
   ])
 
+// lists from language-en's wordSequences, november and mike are in two of them
+const wordLists = [
+  ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'],
+  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'],
+  ['january', 'march', 'may', 'july', 'september', 'november', 'december'],
+  ['alpha', 'bravo', 'charlie', 'delta', 'kilo', 'mike', 'november', 'oscar'],
+  ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'neptune'],
+  ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'violet'],
+]
+
+const capitalize = (word: string) =>
+  word.charAt(0).toUpperCase() + word.slice(1)
+
+const joinWords = (random: () => number, sequence: string[]) => {
+  const separator = pick(random, ['camel', ' ', '-', '_', '.', ''])
+  return separator === 'camel'
+    ? sequence.map((word, index) => (index ? capitalize(word) : word)).join('')
+    : sequence.join(separator)
+}
+
+// runs in list order, random picks from one list, and words from different lists
+const wordSequencePasswords = (random: () => number) =>
+  Array.from({ length: 100 }, (_, index) => {
+    const count = 3 + Math.floor(random() * 6)
+    const list = pick(random, wordLists)
+    let sequence: string[]
+    if (index % 3 === 0) {
+      const start = Math.floor(random() * (list.length - 2))
+      sequence = list.slice(start, start + count)
+    } else if (index % 3 === 1) {
+      sequence = Array.from({ length: count }, () => pick(random, list))
+    } else {
+      sequence = Array.from({ length: count }, () =>
+        pick(random, pick(random, wordLists)),
+      )
+    }
+    return joinWords(random, sequence)
+  })
+
 export interface Scenario {
   name: string
   description: string
@@ -189,6 +228,12 @@ export const createScenarios = (): Scenario[] => {
       name: 'long',
       description: '64, 128 and 256 character inputs, random and repetitive',
       passwords: longPasswords(random),
+    },
+    {
+      name: 'wordSequence',
+      description:
+        '3-8 words from sequence lists: in order, random from one list, mixed lists',
+      passwords: wordSequencePasswords(random),
     },
   ]
 }
