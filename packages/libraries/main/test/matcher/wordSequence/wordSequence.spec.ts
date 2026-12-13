@@ -312,6 +312,36 @@ describe('WordSequence Matcher', () => {
       expect(match?.token).toBe('mikeNovemberOscar')
     })
 
+    it.each([
+      ['mikeNovember', true],
+      ['novemberMike', false],
+    ])(
+      'should take the list and order of %s from the shared list',
+      (password, ascending) => {
+        // november is matched as a month, but the words only share the military list
+        const match = zxcvbn
+          .check(password)
+          .sequence.find((m) => m.pattern === 'wordSequence')
+
+        expect(match).toMatchObject({
+          dictionaryName: 'militaryAlphabet-en',
+          ascending,
+        })
+      },
+    )
+
+    it('should take the words of a user input from the shared list', () => {
+      const match = zxcvbn
+        .check('0neTwoThree', ['0ne'])
+        .sequence.find((m) => m.pattern === 'wordSequence')
+
+      expect(match).toMatchObject({
+        dictionaryName: 'cardinalNumbers-en',
+        words: ['one', 'two', 'three'],
+        ascending: true,
+      })
+    })
+
     it('should not join words that share a list only pairwise', () => {
       // mike and november are military, november and december months
       const result = zxcvbn.check('mikeNovemberDecember')

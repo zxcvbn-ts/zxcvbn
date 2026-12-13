@@ -4,7 +4,6 @@ import {
   DictionaryMatch,
   MatcherBaseClass,
   L33tMatch,
-  MatchExtended,
 } from '../../types'
 import { WORD_SEQUENCE_SEPARATOR_CHARS } from '../../data/const'
 
@@ -24,14 +23,16 @@ const isSeparatorRun = (text: string) => {
  * word sequences (oneTwoThree, fourFiveSix) ------------------------------
  *-------------------------------------------------------------------------------
  */
+// All readings of one word: matches of the same span, like november as a
+// month and as a military word, or a user input 0ne and the l33t one. The best
+// reading comes first.
+type Word = (DictionaryMatch | L33tMatch)[]
+
+// For each list that holds every word of a sequence, the reading of each word
+// in that list
+type SequenceLists = Map<string, Word>
+
 class MatchWordSequence extends MatcherBaseClass {
-  // A word can be in several lists, like november in mikeNovemberOscar, and
-  // only one of its matches is kept. These are all lists of each kept match.
-  private wordLists = new WeakMap<MatchExtended, string[]>()
-
-  // the lists that hold every word of each sequence being built
-  private sharedLists = new WeakMap<MatchExtended[], string[]>()
-
   match(matchOptions: MatchOptions): WordSequenceMatch[] {
     const { password, matches = [] } = matchOptions
 
@@ -41,17 +42,16 @@ class MatchWordSequence extends MatcherBaseClass {
         this.options.isWordSequence(match.dictionaryName),
     )
 
-    const filteredDictionaryMatches =
-      this.filterDictionaryMatches(dictionaryMatches)
+    const words = this.groupWords(dictionaryMatches)
 
     // Find sequences of consecutive words. These are added as additional
     // candidates alongside the dictionary/l33t matches they're built from -
     // Scoring's DP picks whichever is cheaper, so the component matches must
     // stay in `matches` rather than being removed here.
-    return this.findWordSequences(filteredDictionaryMatches, password)
+    return this.findWordSequences(words, password)
   }
 
-  private filterDictionaryMatches(matches: (L33tMatch | DictionaryMatch)[]) {
+  private groupWords(matches: (L33tMatch | DictionaryMatch)[]) {
     // sort by start index, then by end index
     return (
       matches
@@ -68,14 +68,13 @@ class MatchWordSequence extends MatcherBaseClass {
           // prefer better rank
           return a.rank - b.rank
         })
-        // Keep only non-overlapping matches, favoring earlier ones
-        .reduce<DictionaryMatch[]>((acc, match) => {
+        // Keep only non-overlapping words, favoring earlier ones
+        .reduce<Word[]>((acc, match) => {
           const last = acc[acc.length - 1]
-          if (!last || match.i > last.j) {
-            acc.push(match)
-            this.wordLists.set(match, [match.dictionaryName])
-          } else if (this.isSameWord(last, match)) {
-            this.wordLists.get(last)?.push(match.dictionaryName)
+          if (!last || match.i > last[0].j) {
+            acc.push([match])
+          } else if (match.i === last[0].i && match.j === last[0].j) {
+            last.push(match)
           }
           return acc
         }, [])
@@ -83,19 +82,15 @@ class MatchWordSequence extends MatcherBaseClass {
   }
 
   private findWordSequences(
-    wordMatches: MatchExtended[],
+    words: Word[],
     password: string,
   ): WordSequenceMatch[] {
     const sequences: WordSequenceMatch[] = []
 
-    if (wordMatches.length === 0) {
-      return sequences
-    }
-
     // Find all possible sequences
-    for (let startIdx = 0; startIdx < wordMatches.length; startIdx += 1) {
+    for (let startIdx = 0; startIdx < words.length; startIdx += 1) {
       const sequencesFromStart = this.findSequencesFromStart(
-        wordMatches,
+        words,
         startIdx,
         password,
       )
@@ -106,58 +101,78 @@ class MatchWordSequence extends MatcherBaseClass {
   }
 
   private findSequencesFromStart(
-    sortedMatches: MatchExtended[],
+    words: Word[],
     startIdx: number,
     password: string,
   ): WordSequenceMatch[] {
     const sequences: WordSequenceMatch[] = []
-    const startMatch = sortedMatches[startIdx]
 
     // Start with single word sequence
-    const currentSequence = [startMatch]
+    let lists = this.extendLists(new Map(), words[startIdx])
 
     // Sequences starting later are covered by the caller's loop over startIdx
-    for (
-      let nextIdx = startIdx + 1;
-      nextIdx < sortedMatches.length;
-      nextIdx += 1
-    ) {
-      const nextMatch = sortedMatches[nextIdx]
+    for (let nextIdx = startIdx + 1; nextIdx < words.length; nextIdx += 1) {
+      // words always comes from groupWords, which already guarantees each
+      // entry starts after the previous one ends, so a non-extending word is
+      // always a gap, never an overlap to skip.
+      const gap = password.slice(
+        words[nextIdx - 1][0].j + 1,
+        words[nextIdx][0].i,
+      )
 
-      // sortedMatches always comes from filterDictionaryMatches, which already
-      // guarantees each entry starts after the previous one ends, so a
-      // non-extending match is always a gap, never an overlap to skip.
-      if (!this.isValidWordSequence(currentSequence, nextMatch, password)) {
+      // A word from another list isn't part of the sequence, such words are
+      // scored as separate dictionary words.
+      const nextLists: SequenceLists = this.isValidGap(gap)
+        ? this.extendLists(lists, words[nextIdx])
+        : new Map()
+      if (nextLists.size === 0) {
         break
       }
 
       // A separator run can make the longer sequence more expensive than
       // stopping here and matching the run separately (e.g. as a repeat), so
       // keep the sequence so far as a candidate before extending over it.
-      const lastWord = currentSequence[currentSequence.length - 1]
-      if (currentSequence.length > 1 && nextMatch.i - lastWord.j > 2) {
-        sequences.push(this.createWordSequenceMatch(currentSequence, password))
+      if (nextIdx - startIdx > 1 && gap.length > 1) {
+        sequences.push(
+          this.createWordSequenceMatch(this.pickSequence(lists), password),
+        )
       }
 
-      currentSequence.push(nextMatch)
+      lists = nextLists
     }
 
-    if (currentSequence.length > 1) {
-      sequences.push(this.createWordSequenceMatch(currentSequence, password))
+    const sequence = this.pickSequence(lists)
+    if (sequence.length > 1) {
+      sequences.push(this.createWordSequenceMatch(sequence, password))
     }
 
     return sequences
   }
 
-  private isValidWordSequence(
-    currentSequence: MatchExtended[],
-    nextMatch: MatchExtended,
-    password: string,
-  ): boolean {
-    // Get the text between the last word and the next word
-    const lastWord = currentSequence[currentSequence.length - 1]
-    const textBetween = password.slice(lastWord.j + 1, nextMatch.i)
+  // Keeps the lists that also hold the next word, with its reading there. An
+  // empty sequence takes every list of the word.
+  private extendLists(lists: SequenceLists, word: Word): SequenceLists {
+    const extended: SequenceLists = new Map()
+    word.forEach((reading) => {
+      const name = reading.dictionaryName
+      // the first reading in a list is the best one
+      if (extended.has(name)) {
+        return
+      }
+      if (lists.size === 0) {
+        extended.set(name, [reading])
+        return
+      }
+      const readings = lists.get(name)
+      if (readings) {
+        extended.set(name, [...readings, reading])
+      }
+    })
+    return extended
+  }
 
+  // the text between two words
+  private isValidGap(textBetween: string): boolean {
     // For snake_case, kebab-case, simple concatenation or a run of separators
     // like '..'. Longer runs are not free: scoring charges for them.
     const hasValidSeparator = isSeparatorRun(textBetween)
@@ -169,16 +184,20 @@ class MatchWordSequence extends MatcherBaseClass {
       textBetween === textBetween.toUpperCase() &&
       textBetween !== textBetween.toLowerCase()
 
-    // A word from another list isn't part of the sequence, such words are
-    // scored as separate dictionary words.
+    return hasValidSeparator || isCamelCase
+  }
+
+  // Words can share several lists. Rank, words and dictionaryName all come
+  // from one of them, an ascending one if there is one.
+  private pickSequence(lists: SequenceLists): Word {
+    const candidates = [...lists.values()]
     return (
-      (hasValidSeparator || isCamelCase) &&
-      this.extendSharedLists(currentSequence, nextMatch)
+      candidates.find((readings) => this.isAscending(readings)) ?? candidates[0]
     )
   }
 
   private createWordSequenceMatch(
-    sequence: MatchExtended[],
+    sequence: Word,
     password: string,
   ): WordSequenceMatch {
     const firstMatch = sequence[0]
@@ -189,15 +208,6 @@ class MatchWordSequence extends MatcherBaseClass {
       .slice(1)
       .map((match, index) => password.slice(sequence[index].j + 1, match.i))
 
-    // Determine if sequence is ascending (by rank)
-    const ranks = sequence.map((match) => match.rank)
-    const ascending = ranks.every((rank, i) => i === 0 || rank >= ranks[i - 1])
-
-    // Use the most common dictionary name, or the first one
-    const dictionaryNames = sequence.map((match) => match.dictionaryName)
-    const dictionaryName =
-      this.getMostCommon(dictionaryNames) || firstMatch.dictionaryName
-
     return {
       pattern: 'wordSequence',
       i: firstMatch.i,
@@ -205,58 +215,17 @@ class MatchWordSequence extends MatcherBaseClass {
       token: password.slice(firstMatch.i, lastMatch.j + 1),
       words,
       wordCount: words.length,
-      dictionaryName,
-      ascending,
+      dictionaryName: firstMatch.dictionaryName,
+      ascending: this.isAscending(sequence),
       separators,
     }
   }
 
-  // Matches of the same span are other readings of it, like a user input 0ne
-  // and the l33t one, so they can differ in matchedWord.
-  private isSameWord(a: MatchExtended, b: MatchExtended) {
-    return a.i === b.i && a.j === b.j
-  }
-
-  private getLists(match: MatchExtended) {
-    return this.wordLists.get(match) ?? [match.dictionaryName]
-  }
-
-  // Whether a list holds every word of the sequence and the next word. Only
-  // those lists are kept for the sequence, as it is extended with that word.
-  private extendSharedLists(
-    sequence: MatchExtended[],
-    nextMatch: MatchExtended,
-  ) {
-    const lists = this.sharedLists.get(sequence) ?? this.getLists(sequence[0])
-    const nextLists = this.getLists(nextMatch)
-    for (const name of lists) {
-      if (!nextLists.includes(name)) {
-        const shared = lists.filter((list) => nextLists.includes(list))
-        this.sharedLists.set(sequence, shared)
-        return shared.length > 0
-      }
-    }
-    return true
-  }
-
-  private getMostCommon<T>(array: T[]): T | null {
-    if (array.length === 0) return null
-
-    const counts = new Map<T, number>()
-    let maxCount = 0
-    let mostCommon: T | null = null
-
-    array.forEach((item) => {
-      const count = (counts.get(item) || 0) + 1
-      counts.set(item, count)
-
-      if (count > maxCount) {
-        maxCount = count
-        mostCommon = item
-      }
-    })
-
-    return mostCommon
+  // Whether the words are in the order of their list (by rank)
+  private isAscending(sequence: Word) {
+    return sequence.every(
+      (match, i) => i === 0 || match.rank >= sequence[i - 1].rank,
+    )
   }
 }
 
