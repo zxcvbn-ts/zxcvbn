@@ -123,6 +123,16 @@ describe('WordIndex', () => {
     ])
   })
 
+  it('has the number of words given for each dictionary', () => {
+    const wordIndex = new WordIndex([
+      { name: 'd1', words: ['a', 'b', 'a'] },
+      { name: 'd2', words: ['a'] },
+    ])
+    expect(wordIndex.getListSize('d1')).toBe(3)
+    expect(wordIndex.getListSize('d2')).toBe(1)
+    expect(wordIndex.getListSize('d3')).toBeUndefined()
+  })
+
   it('lists numbers as their string', () => {
     const wordIndex = new WordIndex([{ name: 'd1', words: [123, 'abc', 7] }])
     expect(getHits(wordIndex, '123')).toEqual([['d1', 1]])

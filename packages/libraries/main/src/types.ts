@@ -137,10 +137,20 @@ export interface WordSequenceMatch extends Match {
   dictionaryName: string
   ascending: boolean
   /**
+   * @description How the words follow the order of their list: as neighbours (`consecutive`, like oneTwoThree), in order but with gaps (`sorted`, like oneThreeSeven) or in no order (`unordered`, like sevenTwoNine). For an ordered sequence, `ascending` tells which way it goes
+   */
+  order: WordSequenceOrder
+  /**
+   * @description The number of words in the list the sequence is from
+   */
+  listSize: number
+  /**
    * @description The text between each pair of consecutive words: separators, an uppercase letter, or an empty string when they are concatenated
    */
   separators: string[]
 }
+
+export type WordSequenceOrder = 'consecutive' | 'sorted' | 'unordered'
 
 export type MatchExtended =
   | DictionaryMatch

@@ -49,6 +49,8 @@ The separator matcher searches for common separators like a space or a hyphen
 
 The word sequence matcher is a combination of the sequence matcher and the dictionary matcher. It searches for sequences of words in a specific topic like months. User inputs are treated as such a topic as well, so a password like `HansFlorianZimmer` or `hans.zimmer` for a user named Hans Florian Zimmer is matched as a single sequence, as long as `hans`, `florian` and `zimmer` are passed as separate user inputs.
 
+All words of a sequence come from the same list, and its guesses depend on the size of that list and how the words follow its order. Neighbours in list order like `oneTwoThree` are cheap to guess, words in list order with gaps like `oneThreeSeven` cost more, and words in no order like `sevenTwoNine` are charged as a pick from the list for each word.
+
 ## Custom Matcher
 
 Custom matchers can be created if needed, including asynchronous matchers. An asynchronous matcher requires `checkAsync`, and if it runs while the user types, the check should be [debounced](../examples/#debounce).

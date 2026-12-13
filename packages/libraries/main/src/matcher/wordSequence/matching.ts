@@ -4,8 +4,10 @@ import {
   DictionaryMatch,
   MatcherBaseClass,
   L33tMatch,
+  WordSequenceOrder,
 } from '../../types'
 import { WORD_SEQUENCE_SEPARATOR_CHARS } from '../../data/const'
+import scoring from './scoring'
 
 // a gap of only separators. '' (plain concatenation) counts too, since there
 // is no character to reject
@@ -32,9 +34,16 @@ type Word = (DictionaryMatch | L33tMatch)[]
 // in that list
 type SequenceLists = Map<string, Word>
 
+// what every sequence in a password is built with
+interface SequenceContext {
+  password: string
+  // the number of words in a list
+  getListSize: (name: string) => number
+}
+
 class MatchWordSequence extends MatcherBaseClass {
   match(matchOptions: MatchOptions): WordSequenceMatch[] {
-    const { password, matches = [] } = matchOptions
+    const { password, matches = [], userInputsOptions } = matchOptions
 
     const dictionaryMatches = matches.filter(
       (match): match is DictionaryMatch | L33tMatch =>
@@ -43,12 +52,18 @@ class MatchWordSequence extends MatcherBaseClass {
     )
 
     const words = this.groupWords(dictionaryMatches)
+    // the user inputs are a list of their own for each check
+    const getListSize = (name: string) =>
+      Math.max(
+        this.options.wordIndex.getListSize(name) ?? 0,
+        userInputsOptions?.wordIndex?.getListSize(name) ?? 0,
+      )
 
     // Find sequences of consecutive words. These are added as additional
     // candidates alongside the dictionary/l33t matches they're built from -
     // Scoring's DP picks whichever is cheaper, so the component matches must
     // stay in `matches` rather than being removed here.
-    return this.findWordSequences(words, password)
+    return this.findWordSequences(words, { password, getListSize })
   }
 
   private groupWords(matches: (L33tMatch | DictionaryMatch)[]) {
@@ -83,7 +98,7 @@ class MatchWordSequence extends MatcherBaseClass {
 
   private findWordSequences(
     words: Word[],
-    password: string,
+    context: SequenceContext,
   ): WordSequenceMatch[] {
     const sequences: WordSequenceMatch[] = []
 
@@ -92,9 +107,13 @@ class MatchWordSequence extends MatcherBaseClass {
       const sequencesFromStart = this.findSequencesFromStart(
         words,
         startIdx,
-        password,
+        context,
       )
-      sequences.push(...sequencesFromStart)
+      // One word over and over is a repeat, the repeat matcher scores it by
+      // the word and how often it's repeated.
+      sequences.push(
+        ...sequencesFromStart.filter((match) => new Set(match.words).size > 1),
+      )
     }
 
     return sequences
@@ -103,7 +122,7 @@ class MatchWordSequence extends MatcherBaseClass {
   private findSequencesFromStart(
     words: Word[],
     startIdx: number,
-    password: string,
+    context: SequenceContext,
   ): WordSequenceMatch[] {
     const sequences: WordSequenceMatch[] = []
 
@@ -115,7 +134,7 @@ class MatchWordSequence extends MatcherBaseClass {
       // words always comes from groupWords, which already guarantees each
       // entry starts after the previous one ends, so a non-extending word is
       // always a gap, never an overlap to skip.
-      const gap = password.slice(
+      const gap = context.password.slice(
         words[nextIdx - 1][0].j + 1,
         words[nextIdx][0].i,
       )
@@ -133,17 +152,15 @@ class MatchWordSequence extends MatcherBaseClass {
       // stopping here and matching the run separately (e.g. as a repeat), so
       // keep the sequence so far as a candidate before extending over it.
       if (nextIdx - startIdx > 1 && gap.length > 1) {
-        sequences.push(
-          this.createWordSequenceMatch(this.pickSequence(lists), password),
-        )
+        sequences.push(this.createCheapestMatch(lists, context))
       }
 
       lists = nextLists
     }
 
-    const sequence = this.pickSequence(lists)
-    if (sequence.length > 1) {
-      sequences.push(this.createWordSequenceMatch(sequence, password))
+    // every list holds the same number of words
+    if ([...lists.values()][0].length > 1) {
+      sequences.push(this.createCheapestMatch(lists, context))
     }
 
     return sequences
@@ -188,17 +205,21 @@ class MatchWordSequence extends MatcherBaseClass {
   }
 
   // Words can share several lists. Rank, words and dictionaryName all come
-  // from one of them, an ascending one if there is one.
-  private pickSequence(lists: SequenceLists): Word {
-    const candidates = [...lists.values()]
-    return (
-      candidates.find((readings) => this.isAscending(readings)) ?? candidates[0]
-    )
+  // from one of them, the one that makes the sequence the cheapest to guess.
+  private createCheapestMatch(
+    lists: SequenceLists,
+    context: SequenceContext,
+  ): WordSequenceMatch {
+    return [...lists.values()]
+      .map((sequence) => this.createWordSequenceMatch(sequence, context))
+      .reduce((cheapest, match) =>
+        scoring(match) < scoring(cheapest) ? match : cheapest,
+      )
   }
 
   private createWordSequenceMatch(
     sequence: Word,
-    password: string,
+    { password, getListSize }: SequenceContext,
   ): WordSequenceMatch {
     const firstMatch = sequence[0]
     const lastMatch = sequence[sequence.length - 1]
@@ -217,6 +238,12 @@ class MatchWordSequence extends MatcherBaseClass {
       wordCount: words.length,
       dictionaryName: firstMatch.dictionaryName,
       ascending: this.isAscending(sequence),
+      order: this.getOrder(sequence),
+      // never below a rank in the sequence
+      listSize: Math.max(
+        getListSize(firstMatch.dictionaryName),
+        ...sequence.map((match) => match.rank),
+      ),
       separators,
     }
   }
@@ -226,6 +253,23 @@ class MatchWordSequence extends MatcherBaseClass {
     return sequence.every(
       (match, i) => i === 0 || match.rank >= sequence[i - 1].rank,
     )
+  }
+
+  // How the words follow their list, by rank
+  private getOrder(sequence: Word): WordSequenceOrder {
+    const steps = sequence
+      .slice(1)
+      .map((match, index) => match.rank - sequence[index].rank)
+    if (
+      steps.every((step) => step === 1) ||
+      steps.every((step) => step === -1)
+    ) {
+      return 'consecutive'
+    }
+    if (steps.every((step) => step >= 0) || steps.every((step) => step <= 0)) {
+      return 'sorted'
+    }
+    return 'unordered'
   }
 }
 

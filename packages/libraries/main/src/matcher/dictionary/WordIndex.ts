@@ -399,6 +399,12 @@ export default class WordIndex {
     return { entries, ranks }
   }
 
+  // the number of words given for a dictionary, or undefined without it
+  getListSize(name: string) {
+    const dictionary = this.dictionaryNames.indexOf(name)
+    return dictionary === -1 ? undefined : this.listSizes[dictionary]
+  }
+
   // the rank of words[wordIndex] in a dictionary, or undefined
   getRank(wordIndex: number, dictionary: number) {
     if (wordIndex < 0) {

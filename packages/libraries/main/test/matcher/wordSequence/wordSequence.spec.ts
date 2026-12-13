@@ -3,6 +3,7 @@ import wordSequences from '../../../../../languages/en/src/wordSequences.json'
 import scoring from '../../../src/matcher/wordSequence/scoring'
 import feedback from '../../../src/matcher/wordSequence/feedback'
 import Options from '../../../src/Options'
+import utils from '../../../src/scoring/utils'
 import { WORD_SEQUENCE_SEPARATOR_CHARS } from '../../../src/data/const'
 
 describe('WordSequence Matcher', () => {
@@ -290,6 +291,20 @@ describe('WordSequence Matcher', () => {
       expect(match.ascending).toBe(false)
     })
 
+    it('should leave one word over and over to the repeat matcher', () => {
+      const result = zxcvbn.check('monkeymonkeymonkey')
+      expect(result.sequence.map((match) => match.pattern)).toEqual(['repeat'])
+    })
+
+    it('should keep a repeated word between other words of the list', () => {
+      const result = zxcvbn.check('oneOneTwo')
+      expect(result.sequence[0]).toMatchObject({
+        pattern: 'wordSequence',
+        words: ['one', 'one', 'two'],
+        order: 'sorted',
+      })
+    })
+
     it('should not join the same list in another language', () => {
       const multiLanguage = new ZxcvbnFactory({
         dictionary: { 'months-pl': ['styczen'], ...wordSequences },
@@ -502,6 +517,53 @@ describe('WordSequence Matcher', () => {
       }
     })
 
+    it.each([
+      ['oneTwoThree', 'consecutive', 20],
+      ['threeTwoOne', 'consecutive', 20],
+      ['oneThreeSeven', 'sorted', 20],
+      ['sevenTwoNine', 'unordered', 20],
+      ['zuluMikeOscarKilo', 'unordered', 26],
+    ])(
+      'should read %s as %s from a list of %i',
+      (password, order, listSize) => {
+        const result = zxcvbn.check(password)
+
+        expect(result.sequence).toHaveLength(1)
+        expect(result.sequence[0]).toMatchObject({
+          pattern: 'wordSequence',
+          order,
+          listSize,
+        })
+      },
+    )
+
+    it('should charge random words from a list for each pick', () => {
+      const result = zxcvbn.check('zuluMikeOscarKilo')
+
+      // the words could be any of the 26 ** 4 picks from the list
+      expect(result.guesses).toBeGreaterThan(26 ** 4)
+      expect(result.guesses).toBeGreaterThan(
+        zxcvbn.check('kiloLimaMikeNovember').guesses * 1000,
+      )
+    })
+
+    it('should keep words in list order cheap however many there are', () => {
+      const result = zxcvbn.check('januaryFebruaryMarchAprilMayJuneJulyAugust')
+
+      expect(result.sequence).toHaveLength(1)
+      expect(result.score).toBe(0)
+    })
+
+    it('should read a word in two lists from the cheapest list', () => {
+      // mike and november are military words in a row, november is also a month
+      const result = zxcvbn.check('mikeNovember')
+
+      expect(result.sequence[0]).toMatchObject({
+        dictionaryName: 'militaryAlphabet-en',
+        order: 'consecutive',
+      })
+    })
+
     it('should provide feedback for word sequences', () => {
       const result = zxcvbn.check('oneTwoThree')
 
@@ -660,6 +722,16 @@ describe('WordSequence Matcher', () => {
       )
     })
 
+    it('should take the list size from the user inputs of the check', () => {
+      const result = zxcvbn.check('HansFlorianZimmer', userInputs)
+
+      expect(result.sequence[0]).toMatchObject({
+        dictionaryName: 'userInputs',
+        order: 'consecutive',
+        listSize: userInputs.length,
+      })
+    })
+
     it('should not detect a sequence without user inputs', () => {
       const result = zxcvbn.check('HansFlorianZimmer')
 
@@ -674,6 +746,8 @@ describe('WordSequence Matcher', () => {
   })
 
   describe('Scoring and Feedback unit tests', () => {
+    // matches without an order and list size, like those of a custom
+    // matcher, are only charged for the orderings of their words
     it('scoring should charge the separator choice and run length', () => {
       const match = (separators: string[]) =>
         ({ pattern: 'wordSequence', wordCount: 2, separators }) as any
@@ -740,6 +814,49 @@ describe('WordSequence Matcher', () => {
       })
     })
 
+    describe('scoring by the order of the list', () => {
+      const match = (
+        order: string,
+        ascending: boolean,
+        listSize = 20,
+        wordCount = 3,
+      ) =>
+        ({
+          pattern: 'wordSequence',
+          wordCount,
+          ascending,
+          order,
+          listSize,
+          separators: Array(wordCount - 1).fill(''),
+        }) as any
+
+      it('should charge a run of neighbours for its start, length and direction', () => {
+        expect(scoring(match('consecutive', true))).toBe(20 * 3)
+        expect(scoring(match('consecutive', false))).toBe(20 * 3 * 2)
+      })
+
+      it('should charge sorted words as a pick of words in list order', () => {
+        expect(scoring(match('sorted', true))).toBe(utils.nCk(22, 3))
+        expect(scoring(match('sorted', false))).toBe(utils.nCk(22, 3) * 2)
+      })
+
+      it('should charge unordered words for each pick from the list', () => {
+        expect(scoring(match('unordered', false))).toBe(20 ** 3)
+      })
+
+      it('should never charge an order more than a looser one', () => {
+        // 2 * C(3, 2) sorted picks are more than the 2 ** 2 unordered ones
+        expect(scoring(match('sorted', false, 2, 2))).toBe(2 ** 2)
+        expect(scoring(match('consecutive', false, 2, 2))).toBe(2 ** 2)
+      })
+
+      it('should multiply the separators', () => {
+        expect(
+          scoring({ ...match('unordered', false), separators: ['.', '.'] }),
+        ).toBe(20 ** 3 * WORD_SEQUENCE_SEPARATOR_CHARS.size)
+      })
+    })
+
     it('scoring should return 0 if pattern is not wordSequence', () => {
       expect(scoring({ pattern: 'dictionary' } as any)).toBe(0)
     })
@@ -749,18 +866,26 @@ describe('WordSequence Matcher', () => {
       expect(feedback(options, { pattern: 'dictionary' } as any)).toBeNull()
     })
 
-    it('feedback should provide different suggestions for non-ascending sequences', () => {
-      const options = new Options()
-      const match = {
-        pattern: 'wordSequence',
-        wordCount: 2,
-        ascending: false,
-      } as any
-      const result = feedback(options, match)
-      expect(result?.suggestions).toContain(
-        options.translations.suggestions.anotherWord,
-      )
-    })
+    it.each([
+      ['consecutive', false, 'sequences'],
+      ['sorted', true, 'sequences'],
+      ['unordered', false, 'anotherWord'],
+    ] as const)(
+      'feedback should suggest %s sequences (ascending: %s) to avoid %s',
+      (order, ascending, suggestion) => {
+        const options = new Options()
+        const match = {
+          pattern: 'wordSequence',
+          wordCount: 2,
+          ascending,
+          order,
+        } as any
+        const result = feedback(options, match)
+        expect(result?.suggestions).toContain(
+          options.translations.suggestions[suggestion],
+        )
+      },
+    )
 
     it('feedback should return the user inputs warning for user input sequences', () => {
       const options = new Options()
