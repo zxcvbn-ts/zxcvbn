@@ -357,10 +357,13 @@ class MatchL33t extends MatchDictionary {
   // on, they are searched together up front, which is faster than one by one.
   // A single one is searched by itself, as searching together costs some
   // setup, and only when needed.
+  // Only the variants addMatches keeps are searched: the first of each word,
+  // and none that is just the password in lower case.
   private getLevenshteinVariants(
     password: string,
     userInputsWordIndex: WordIndex | undefined,
   ) {
+    const seenWords = new Set([toLowerCase(password)])
     const variants = getCleanPasswords(
       password,
       this.options.l33tMaxSubstitutions,
@@ -371,6 +374,13 @@ class MatchL33t extends MatchDictionary {
         matchedWord: toLowerCase(subbedPassword),
         changes,
       }))
+      .filter(({ matchedWord }) => {
+        if (seenWords.has(matchedWord)) {
+          return false
+        }
+        seenWords.add(matchedWord)
+        return true
+      })
     const hitsForEach =
       variants.length > 1
         ? this.getLevenshteinHitsForEach(

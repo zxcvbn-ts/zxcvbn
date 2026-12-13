@@ -239,7 +239,7 @@ export const findLevenshteinEntry = (
   return found
 }
 
-// a findLevenshteinEntry of findLevenshteinEntries
+// the state of one password's search in findLevenshteinEntries
 interface Search {
   length: number
   mask: number

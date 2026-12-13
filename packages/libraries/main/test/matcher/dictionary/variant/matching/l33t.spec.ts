@@ -42,15 +42,14 @@ describe('l33t matching', () => {
         dictionary: { words: ['i', 'l'] },
         useLevenshteinDistance: true,
       })
-      const levenshteinMatchL33t = new MatchL33t(levenshteinOptions)
-      const getHitsForEach = vi.spyOn(
-        levenshteinMatchL33t as unknown as {
-          getLevenshteinHitsForEach: () => unknown
-        },
-        'getLevenshteinHitsForEach',
+      const getLevenshteinDictionary = vi.spyOn(
+        levenshteinOptions.wordIndex,
+        'getLevenshteinDictionary',
       )
-      expect(levenshteinMatchL33t.match({ password: '1' })).toEqual([])
-      expect(getHitsForEach).not.toHaveBeenCalled()
+      expect(
+        new MatchL33t(levenshteinOptions).match({ password: '1' }),
+      ).toEqual([])
+      expect(getLevenshteinDictionary).not.toHaveBeenCalled()
     })
     it("doesn't match a word with 'İ' that has no substitution", () => {
       // the '1' gets substituted, but the match on 'İstanbul' doesn't include it
