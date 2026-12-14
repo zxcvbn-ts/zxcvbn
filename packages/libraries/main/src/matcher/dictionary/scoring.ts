@@ -6,6 +6,7 @@ import {
   MatchExtended,
 } from '../../types'
 import { isDictionaryNamed } from '../../utils/helper'
+import { getLevenshteinVariations } from '../../utils/levenshtein'
 
 export interface DictionaryReturn extends DictionaryScoringExtras {
   calculation: number
@@ -18,11 +19,19 @@ export default ({
   subs,
   token,
   dictionaryName,
+  matchedWord,
+  levenshteinDistanceEntry,
 }: MatchExtended | MatchEstimated): DictionaryReturn => {
   const baseGuesses = rank // keep these as properties for display purposes
   const uppercaseVariations = uppercaseVariant(token)
   const l33tVariations = l33tVariant({ l33t, subs, token })
   const reversedVariations = (reversed && 2) || 1
+  // a close entry isn't the word itself: the attacker also has to try the
+  // edits that turn the entry into it
+  const levenshteinVariations =
+    levenshteinDistanceEntry === undefined
+      ? undefined
+      : getLevenshteinVariations(matchedWord, levenshteinDistanceEntry)
   let calculation
   if (isDictionaryNamed(dictionaryName, 'diceware')) {
     // diceware dictionaries are special, so we get a simple scoring of 1/2 of 6^5 (6 digits on 5 dice)
@@ -32,10 +41,19 @@ export default ({
     calculation =
       baseGuesses * uppercaseVariations * l33tVariations * reversedVariations
   }
+  if (levenshteinVariations === undefined) {
+    return {
+      baseGuesses,
+      uppercaseVariations,
+      l33tVariations,
+      calculation,
+    }
+  }
   return {
     baseGuesses,
     uppercaseVariations,
     l33tVariations,
-    calculation,
+    levenshteinVariations,
+    calculation: calculation * levenshteinVariations,
   }
 }
