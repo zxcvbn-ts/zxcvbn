@@ -5,9 +5,9 @@ import {
   MatcherBaseClass,
   L33tMatch,
   WordSequenceOrder,
-} from '../../types'
-import { WORD_SEQUENCE_SEPARATOR_CHARS } from '../../data/const'
-import scoring from './scoring'
+} from '../../types.ts'
+import { WORD_SEQUENCE_SEPARATOR_CHARS } from '../../data/const.ts'
+import scoring from './scoring.ts'
 
 // a gap of only separators. '' (plain concatenation) counts too, since there
 // is no character to reject
