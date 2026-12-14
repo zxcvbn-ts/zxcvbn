@@ -9,7 +9,10 @@ const getDictionaryWarningPassword = (
   isSoleMatch?: boolean,
 ) => {
   let warning: string | null = null
-  if (isSoleMatch && !match.l33t && !match.reversed) {
+  // close to a common password, but not one itself
+  if (match.levenshteinDistanceEntry !== undefined) {
+    warning = options.translations.warnings.similarToCommon
+  } else if (isSoleMatch && !match.l33t && !match.reversed) {
     if (match.rank <= 10) {
       warning = options.translations.warnings.topTen
     } else if (match.rank <= 100) {

@@ -6,6 +6,7 @@ import {
   LevenshteinDictionary,
   findLevenshteinEntries,
   findLevenshteinEntry,
+  getLevenshteinVariations,
 } from '../../src/utils/levenshtein'
 import Options from '../../src/Options'
 import MatchDictionary from '../../src/matcher/dictionary/matching'
@@ -74,43 +75,46 @@ describe('levenshtein', () => {
         offlineFastHashingXPerSecond: {
           base: null,
           display: 'less than a second',
-          seconds: 2e-10,
+          seconds: 2.32e-8,
         },
         offlineSlowHashingXPerSecond: {
           base: null,
           display: 'less than a second',
-          seconds: 0.0002,
+          seconds: 0.0232,
         },
         onlineNoThrottlingXPerSecond: {
-          base: null,
-          display: 'less than a second',
-          seconds: 0.2,
+          base: 23,
+          display: '23 seconds',
+          seconds: 23.2,
         },
         onlineThrottlingXPerHour: {
-          base: 1,
-          display: '1 minute',
-          seconds: 72,
+          base: 2,
+          display: '2 hours',
+          seconds: 8352,
         },
       },
       feedback: {
         suggestions: ['Add more words that are less common.'],
         warning: 'There should not be any personal or page related data.',
       },
-      guesses: 2,
-      guessesLog10: 0.30102999566398114,
+      guesses: 232,
+      guessesLog10: 2.3654879848908994,
       password: 'ishduehlduod83h4mfs8',
       score: 0,
       sequence: [
         {
           baseGuesses: 1,
           dictionaryName: 'userInputs',
-          guesses: 1,
-          guessesLog10: 0,
+          guesses: 231,
+          guessesLog10: 2.363611979892144,
           i: 0,
           j: 19,
           l33t: false,
           l33tVariations: 1,
           levenshteinDistance: 2,
+          // the two letters the user input has and the password lacks can be
+          // anywhere in its 22 characters: 22 choose 2
+          levenshteinVariations: 231,
           levenshteinDistanceEntry: 'ishduehgldueod83h4mfs8',
           matchedWord: 'ishduehlduod83h4mfs8',
           pattern: 'dictionary',
@@ -124,63 +128,60 @@ describe('levenshtein', () => {
   })
 
   it('should recognize a mistyped common English word', () => {
-    const result = zxcvbn.check('alaphant')
+    const result = zxcvbn.check('elephnt')
     expect(result.calcTime).toBeDefined()
     result.calcTime = 0
-    expect(
-      result.sequence.find(
-        (sequenceItem) => sequenceItem.levenshteinDistance !== undefined,
-      ),
-    ).toBeDefined()
     expect(result).toEqual({
       calcTime: 0,
       crackTimes: {
         offlineFastHashingXPerSecond: {
           base: null,
           display: 'less than a second',
-          seconds: 3.45e-8,
+          seconds: 2.753e-7,
         },
         offlineSlowHashingXPerSecond: {
           base: null,
           display: 'less than a second',
-          seconds: 0.0345,
+          seconds: 0.2753,
         },
         onlineNoThrottlingXPerSecond: {
-          base: 35,
-          display: '35 seconds',
-          seconds: 34.5,
+          base: 5,
+          display: '5 minutes',
+          seconds: 275.3,
         },
         onlineThrottlingXPerHour: {
-          base: 3,
-          display: '3 hours',
-          seconds: 12420,
+          base: 1,
+          display: '1 day',
+          seconds: 99108,
         },
       },
       feedback: {
         suggestions: ['Add more words that are less common.'],
-        warning: 'This is a commonly used password.',
+        warning: 'This is similar to a commonly used password.',
       },
-      guesses: 345,
-      guessesLog10: 2.537819095073274,
-      password: 'alaphant',
-      score: 0,
+      guesses: 2753,
+      guessesLog10: 3.43980621139333,
+      password: 'elephnt',
+      score: 1,
       sequence: [
         {
           baseGuesses: 344,
           dictionaryName: 'passwords-common',
-          guesses: 344,
-          guessesLog10: 2.53655844257153,
+          guesses: 2752,
+          guessesLog10: 3.4396484295634733,
           i: 0,
-          j: 7,
+          j: 6,
           l33t: false,
           l33tVariations: 1,
-          levenshteinDistance: 2,
+          levenshteinDistance: 1,
           levenshteinDistanceEntry: 'elephant',
-          matchedWord: 'alaphant',
+          // the missing letter can be any of the 8 of 'elephant'
+          levenshteinVariations: 8,
+          matchedWord: 'elephnt',
           pattern: 'dictionary',
           rank: 344,
           reversed: false,
-          token: 'alaphant',
+          token: 'elephnt',
           uppercaseVariations: 1,
         },
       ],
@@ -238,8 +239,9 @@ describe('levenshtein', () => {
     expect(getEntriesSpy).toHaveBeenCalledTimes(1)
   })
 
-  it('should return the first entry within the threshold in dictionary order', () => {
-    // 'elephants' is one longer and 'elephan' one shorter, both are 1 edit away
+  it('should return the entry whose edits are cheapest to guess', () => {
+    // both are 1 edit away: 'elephants' needs a deletion (9 variations),
+    // 'elephan' an inserted letter (8 positions times 26 letters)
     expect(
       findLevenshteinDistance('elephant', { elephants: 1, elephan: 2 }, 2),
     ).toEqual({
@@ -250,7 +252,35 @@ describe('levenshtein', () => {
       findLevenshteinDistance('elephant', { elephan: 1, elephants: 2 }, 2),
     ).toEqual({
       levenshteinDistance: 1,
+      levenshteinDistanceEntry: 'elephants',
+    })
+    // until 'elephants' is so rare that 'elephan' costs fewer guesses
+    expect(
+      findLevenshteinDistance('elephant', { elephan: 1, elephants: 24 }, 2),
+    ).toEqual({
+      levenshteinDistance: 1,
       levenshteinDistanceEntry: 'elephan',
+    })
+  })
+
+  describe('getLevenshteinVariations', () => {
+    it.each([
+      ['password', 'password', 1],
+      // where the edit goes, times what it inserts or substitutes
+      ['passwerd', 'password', 8 * 26],
+      ['passw0rd', 'password', 8 * 10],
+      ['passw!rd', 'password', 8 * 33],
+      ['passwoord', 'password', 9 * 26],
+      // a deletion only has to be placed
+      ['pasword', 'password', 8],
+      ['paswerd', 'password', 28 * 26],
+      ['password12', 'password', 45 * 10 * 10],
+      // deleting the r and appending an x, not substituting d and x
+      ['passwodx', 'password', 28 * 26],
+      // an emoji is one character
+      ['password😀', 'password', 9 * 33],
+    ])('tries %s from %s with %i variations', (word, entry, variations) => {
+      expect(getLevenshteinVariations(word, entry)).toBe(variations)
     })
   })
 
@@ -361,7 +391,8 @@ describe('levenshtein', () => {
         })
       })
 
-      it('matches the most common entry with an infinite threshold', () => {
+      it('matches the cheapest entry with an infinite threshold', () => {
+        // 'xyz' is more common, but its 16 edits cost far more guesses
         expect(
           findLevenshteinDistance(
             password,
@@ -369,8 +400,8 @@ describe('levenshtein', () => {
             Infinity,
           ),
         ).toEqual({
-          levenshteinDistance: 16,
-          levenshteinDistanceEntry: 'xyz',
+          levenshteinDistance: 1,
+          levenshteinDistanceEntry: withSubstitutions(password, 1),
         })
       })
     })
@@ -398,10 +429,20 @@ describe('levenshtein', () => {
     })
 
     describe('rank', () => {
-      it('prefers a more common entry over a closer one', () => {
-        // 'house' is 2 edits away and 'mouse' only 1, but 'house' ranks first
+      it('prefers a closer entry over a slightly more common one', () => {
+        // 'house' ranks first but is 2 edits away, 10 * 26 * 26 variations,
+        // 'mouse' only 1, 5 * 26
         expect(
           findLevenshteinDistance('mause', { house: 1, mouse: 2 }, 2),
+        ).toEqual({
+          levenshteinDistance: 1,
+          levenshteinDistanceEntry: 'mouse',
+        })
+      })
+
+      it('prefers a much more common entry over a closer one', () => {
+        expect(
+          findLevenshteinDistance('mause', { house: 1, mouse: 100 }, 2),
         ).toEqual({
           levenshteinDistance: 2,
           levenshteinDistanceEntry: 'house',
@@ -423,7 +464,14 @@ describe('levenshtein', () => {
         })
       })
 
-      // one entry shorter, one of the same length and one longer, all 1 edit away
+      // One entry shorter, one of the same length and one longer, all 1 edit
+      // away. The shorter and the same length one take an inserted or
+      // substituted letter, 8 * 26 variations, the longer one a deletion, 9.
+      const variationsOf: Record<string, number> = {
+        abcdefg: 208,
+        abcdefgz: 208,
+        abcdefghi: 9,
+      }
       it.each([
         ['abcdefg', 'abcdefgz', 'abcdefghi'],
         ['abcdefg', 'abcdefghi', 'abcdefgz'],
@@ -432,14 +480,21 @@ describe('levenshtein', () => {
         ['abcdefghi', 'abcdefg', 'abcdefgz'],
         ['abcdefghi', 'abcdefgz', 'abcdefg'],
       ])(
-        'returns the most common of %s, %s and %s, whatever their length',
+        'returns the cheapest of %s, %s and %s, whatever their length',
         (...entries) => {
+          // ranks 1, 2 and 100, so each order has a different cheapest entry
+          const ranks = [1, 2, 100]
           const entryRanks = Object.fromEntries(
-            entries.map((entry, index) => [entry, index + 1]),
+            entries.map((entry, index) => [entry, ranks[index]]),
           )
+          const cheapest = [...entries].sort(
+            (first, second) =>
+              entryRanks[first] * variationsOf[first] -
+              entryRanks[second] * variationsOf[second],
+          )[0]
           expect(findLevenshteinDistance('abcdefgh', entryRanks, 2)).toEqual({
             levenshteinDistance: 1,
-            levenshteinDistanceEntry: entries[0],
+            levenshteinDistanceEntry: cheapest,
           })
         },
       )
@@ -460,12 +515,23 @@ describe('levenshtein', () => {
         })
       })
 
-      it('returns the password itself unless a more common entry is close', () => {
+      it('returns the password itself unless a close entry costs fewer guesses', () => {
+        // 'password' costs 1 * 8 * 26 guesses, less than rank 500 of 'passwerd'
         expect(
-          findLevenshteinDistance('passwerd', { password: 1, passwerd: 2 }, 2),
+          findLevenshteinDistance(
+            'passwerd',
+            { password: 1, passwerd: 500 },
+            2,
+          ),
         ).toEqual({
           levenshteinDistance: 1,
           levenshteinDistanceEntry: 'password',
+        })
+        expect(
+          findLevenshteinDistance('passwerd', { password: 1, passwerd: 2 }, 2),
+        ).toEqual({
+          levenshteinDistance: 0,
+          levenshteinDistanceEntry: 'passwerd',
         })
         expect(
           findLevenshteinDistance('passwerd', { passwerd: 1, password: 2 }, 2),
@@ -705,15 +771,37 @@ describe('levenshtein', () => {
         return previousRow[secondCharacters.length]
       }
 
+      // The cheapest entry: the fewest guesses, the password itself on a tie,
+      // then the closest length, then the length listed first, then the rank.
       const checkEveryEntry = (
         password: string,
         entryRanks: EntryRanks,
         threshold: number,
       ) => {
-        const found = Object.keys(entryRanks)
-          .filter((entry) => entry !== '')
-          .sort((first, second) => entryRanks[first] - entryRanks[second])
-          .find((entry) => characterDistance(password, entry) <= threshold)
+        const keys = Object.keys(entryRanks).filter((entry) => entry !== '')
+        const length = (text: string) => Array.from(text).length
+        const lengthOrder = keys
+          .map(length)
+          .filter(
+            (entryLength, index, all) => all.indexOf(entryLength) === index,
+          )
+        const sortKey = (entry: string) => [
+          entryRanks[entry] * getLevenshteinVariations(password, entry),
+          entry === password ? 0 : 1,
+          Math.abs(length(entry) - length(password)),
+          lengthOrder.indexOf(length(entry)),
+          entryRanks[entry],
+        ]
+        const found = keys
+          .filter((entry) => characterDistance(password, entry) <= threshold)
+          .sort((first, second) => {
+            const firstKey = sortKey(first)
+            const secondKey = sortKey(second)
+            const index = firstKey.findIndex(
+              (value, position) => value !== secondKey[position],
+            )
+            return index === -1 ? 0 : firstKey[index] - secondKey[index]
+          })[0]
         return found === undefined
           ? {}
           : {
@@ -847,6 +935,7 @@ describe('levenshtein', () => {
         rank: 1,
         entry: 'abcdex',
         distance: 1,
+        guesses: 6 * 26,
       })
     })
 
@@ -894,8 +983,14 @@ describe('levenshtein', () => {
       useLevenshteinDistance: true,
     })
     const matchDictionary = new MatchDictionary(options)
-    const levenshteinMatches = (matches: DictionaryMatch[]) =>
-      matches.filter((match) => match.levenshteinDistance !== undefined)
+    // the levenshtein matches of the full password, not of its tokens
+    const levenshteinMatches = (password: string, matches: DictionaryMatch[]) =>
+      matches.filter(
+        (match) =>
+          match.levenshteinDistance !== undefined &&
+          match.i === 0 &&
+          match.j === password.length - 1,
+      )
 
     it('matches a mistyped password with the entry it is close to', () => {
       expect(matchDictionary.match({ password: 'passwerd' })).toEqual([
@@ -917,7 +1012,10 @@ describe('levenshtein', () => {
 
     it('takes the rank of the entry it matched', () => {
       expect(
-        levenshteinMatches(matchDictionary.match({ password: 'monkee' })),
+        levenshteinMatches(
+          'monkee',
+          matchDictionary.match({ password: 'monkee' }),
+        ),
       ).toMatchObject([
         {
           rank: 3,
@@ -929,7 +1027,10 @@ describe('levenshtein', () => {
 
     it('lowercases the password but keeps the original token', () => {
       expect(
-        levenshteinMatches(matchDictionary.match({ password: 'PassWerd' })),
+        levenshteinMatches(
+          'PassWerd',
+          matchDictionary.match({ password: 'PassWerd' }),
+        ),
       ).toMatchObject([
         {
           token: 'PassWerd',
@@ -949,9 +1050,10 @@ describe('levenshtein', () => {
 
     it('only compares the full password, not the words in it', () => {
       // 'dragon' is found as it is, 'passwerd' isn't compared on its own
-      const matches = matchDictionary.match({ password: 'dragonpasswerd' })
+      const password = 'dragonpasswerd'
+      const matches = matchDictionary.match({ password })
       expect(matches.map((match) => match.token)).toEqual(['dragon'])
-      expect(levenshteinMatches(matches)).toEqual([])
+      expect(levenshteinMatches(password, matches)).toEqual([])
     })
 
     it('is off unless useLevenshteinDistance is set', () => {
@@ -973,10 +1075,16 @@ describe('levenshtein', () => {
     it('uses the levenshteinThreshold option', () => {
       // 'password123' is 3 edits away from 'password'
       expect(
-        levenshteinMatches(withThreshold(2).match({ password: 'password123' })),
+        levenshteinMatches(
+          'password123',
+          withThreshold(2).match({ password: 'password123' }),
+        ),
       ).toEqual([])
       expect(
-        levenshteinMatches(withThreshold(3).match({ password: 'password123' })),
+        levenshteinMatches(
+          'password123',
+          withThreshold(3).match({ password: 'password123' }),
+        ),
       ).toMatchObject([
         { levenshteinDistance: 3, levenshteinDistanceEntry: 'password' },
       ])
@@ -1000,16 +1108,21 @@ describe('levenshtein', () => {
     it('counts an emoji as one character when the password is longer than every entry', () => {
       // 12 code units, but 10 characters: 2 more than 'password'
       expect(
-        levenshteinMatches(matchDictionary.match({ password: 'password😀😀' })),
+        levenshteinMatches(
+          'password😀😀',
+          matchDictionary.match({ password: 'password😀😀' }),
+        ),
       ).toMatchObject([
         { levenshteinDistance: 2, levenshteinDistanceEntry: 'password' },
       ])
     })
 
-    it('prefers a more common close entry over the exact password', () => {
+    it('prefers a close entry over the exact password when it costs fewer guesses', () => {
+      // 'password' costs 8 * 26 guesses, 'passwerd' has rank 300
+      const filler = Array.from({ length: 298 }, (_, index) => `filler${index}`)
       const matcher = new MatchDictionary(
         new Options({
-          dictionary: { words: ['password', 'dragon', 'passwerd'] },
+          dictionary: { words: ['password', ...filler, 'passwerd'] },
           useLevenshteinDistance: true,
         }),
       )
@@ -1030,10 +1143,46 @@ describe('levenshtein', () => {
       ])
     })
 
-    it('keeps the exact match when no more common entry is close', () => {
+    describe('diceware', () => {
+      // a diceware word is scored as picked at random, not as a typo
+      const filler = Array.from({ length: 298 }, (_, index) => `filler${index}`)
+      const words = ['password', ...filler, 'passwerd']
+      const matchWith = (
+        dictionary: Record<string, string[]>,
+        password: string,
+      ) =>
+        new MatchDictionary(
+          new Options({ dictionary, useLevenshteinDistance: true }),
+        ).match({ password })
+
+      it('keeps the exact match of a rare word', () => {
+        const matches = matchWith({ diceware: words }, 'passwerd')
+        expect(matches).toHaveLength(1)
+        expect(matches[0].rank).toBe(300)
+        expect(matches[0].levenshteinDistanceEntry).toBeUndefined()
+      })
+
+      it('never matches a close word', () => {
+        expect(matchWith({ diceware: words }, 'passwqrd')).toEqual([])
+        expect(matchWith({ words }, 'passwqrd')).toMatchObject([
+          { rank: 1, levenshteinDistanceEntry: 'password' },
+        ])
+      })
+
+      it('never matches a close word to a l33t variant', () => {
+        const check = (dictionary: Record<string, string[]>) =>
+          new ZxcvbnFactory({ dictionary, useLevenshteinDistance: true })
+            .check('p4sswqrd')
+            .sequence.map((match) => match.levenshteinDistanceEntry)
+        expect(check({ diceware: words })).toEqual([undefined])
+        expect(check({ words })).toEqual(['password'])
+      })
+    })
+
+    it('keeps the exact match when no close entry is cheaper', () => {
       const matcher = new MatchDictionary(
         new Options({
-          dictionary: { words: ['passwerd', 'password'] },
+          dictionary: { words: ['dragon', 'password', 'passwerd'] },
           useLevenshteinDistance: true,
         }),
       )
@@ -1044,7 +1193,7 @@ describe('levenshtein', () => {
           j: 7,
           token: 'passwerd',
           matchedWord: 'passwerd',
-          rank: 1,
+          rank: 3,
           dictionaryName: 'words',
           reversed: false,
           l33t: false,
@@ -1098,6 +1247,7 @@ describe('levenshtein', () => {
       ])
       expect(
         levenshteinMatches(
+          'jonsmith',
           matchDictionary.match({ password: 'jonsmith', userInputsOptions }),
         ),
       ).toMatchObject([
@@ -1110,6 +1260,7 @@ describe('levenshtein', () => {
       ])
       expect(
         levenshteinMatches(
+          '19850413',
           matchDictionary.match({ password: '19850413', userInputsOptions }),
         ),
       ).toMatchObject([
@@ -1125,6 +1276,7 @@ describe('levenshtein', () => {
     it('matches a mistyped password written backwards', () => {
       expect(
         levenshteinMatches(
+          'drewssap',
           new MatchReverse(options).match({ password: 'drewssap' }),
         ),
       ).toEqual([
@@ -1147,6 +1299,7 @@ describe('levenshtein', () => {
     it('matches a mistyped password with l33t substitutions', () => {
       expect(
         levenshteinMatches(
+          'p4sswerd',
           new MatchL33t(options).match({ password: 'p4sswerd' }),
         ),
       ).toEqual([
@@ -1172,6 +1325,7 @@ describe('levenshtein', () => {
       // 'p4ssworf' and 'passw0rf' are only partly substituted
       expect(
         levenshteinMatches(
+          'p4ssw0rf',
           new MatchL33t(options).match({ password: 'p4ssw0rf' }),
         ),
       ).toMatchObject([
@@ -1216,6 +1370,56 @@ describe('levenshtein', () => {
       expect(result.guesses).toBeLessThan(
         zxcvbnWithoutLevenshtein.check(password).guesses,
       )
+    })
+
+    // https://github.com/zxcvbn-ts/zxcvbn/issues/360
+    it.each([
+      'pa55wQrdZ',
+      'Contsoo',
+      'sucozss',
+      'btccay',
+      'dragon7Q',
+      'monkey!!',
+    ])(
+      'charges the edits of %s, so it is no weaker than without levenshtein by more than the edits are worth',
+      (password) => {
+        const result = zxcvbn.check(password)
+        result.sequence
+          .filter((match) => match.levenshteinDistanceEntry !== undefined)
+          .forEach((match) => {
+            expect(match.levenshteinVariations).toBeGreaterThan(1)
+            expect(match.guesses).toBeGreaterThanOrEqual(
+              match.rank * match.levenshteinVariations!,
+            )
+          })
+        expect(result.score).toBeGreaterThan(0)
+      },
+    )
+
+    it('rates most random strings as without levenshtein', () => {
+      // seeded, so a failure can be reproduced
+      let seed = 360
+      const random = (max: number) => {
+        seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
+        return Math.floor((seed / 0x80000000) * max)
+      }
+      let lower = 0
+      let zero = 0
+      const count = 300
+      for (let check = 0; check < count; check += 1) {
+        const password = Array.from({ length: 7 }, () =>
+          String.fromCharCode(97 + random(26)),
+        ).join('')
+        const { score } = zxcvbn.check(password)
+        if (score < zxcvbnWithoutLevenshtein.check(password).score) {
+          lower += 1
+        }
+        if (score === 0) {
+          zero += 1
+        }
+      }
+      expect(lower / count).toBeLessThan(0.05)
+      expect(zero).toBe(0)
     })
 
     it("doesn't change the rating of a password in a dictionary", () => {

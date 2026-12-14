@@ -6,7 +6,11 @@ import {
 } from '../../utils/levenshtein'
 import { DictionaryNames, DictionaryMatch, MatcherBaseClass } from '../../types'
 import { DictionaryHit, DictionaryMatchOptions } from './types'
-import { countCharacters, toLowerCase } from '../../utils/helper'
+import {
+  countCharacters,
+  isDictionaryNamed,
+  toLowerCase,
+} from '../../utils/helper'
 import WordIndex from './WordIndex'
 import WordRanges from './WordRanges'
 
@@ -53,6 +57,12 @@ const combineLevenshteinDictionaries = (
   },
   getRank: (entry) => first.getRank(entry) ?? second.getRank(entry),
 })
+
+// A diceware word is scored as picked at random from its list (see
+// scoring.ts), which a mistyped word isn't, so a diceware list is never
+// searched for close words. The password itself still matches it exactly.
+const searchesCloseWords = (dictionaryName: string) =>
+  !isDictionaryNamed(dictionaryName, 'diceware')
 
 // The userInputs dictionary of the options with the user inputs on top. Keyed
 // by both word indexes, which are rebuilt whenever their words change.
@@ -230,6 +240,7 @@ class MatchDictionary extends MatcherBaseClass {
       (dictionaryName, dictionary, maxWordSize) => {
         const rank = dictionary.getRank(usedPassword)
         const found =
+          !searchesCloseWords(dictionaryName) ||
           passwordLength - maxWordSize > levenshteinThreshold
             ? undefined
             : findLevenshteinEntry(
@@ -261,6 +272,7 @@ class MatchDictionary extends MatcherBaseClass {
         )
         // the search skips each password too long for an entry by itself
         const foundForEach =
+          !searchesCloseWords(dictionaryName) ||
           shortestLength - maxWordSize > levenshteinThreshold
             ? []
             : findLevenshteinEntries(

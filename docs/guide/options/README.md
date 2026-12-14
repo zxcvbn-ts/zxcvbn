@@ -53,12 +53,12 @@ By default, every feedback is a key. If you want to get real translated feedback
 
 ### useLevenshteinDistance
 
-This variable is to activate the levenshtein distance check on the dictionary matcher. It is only applied to the complete password, not to parts of it. This will decrease the performance, so it is recommended to use the [debounce helper](../examples/#debounce).
+This variable is to activate the levenshtein distance check on the dictionary matcher. It is only applied to the complete password, not to parts of it. The estimated number of guesses of a Levenshtein match accounts for both the dictionary word's rank and the variations introduced by the required edits. These variations depend on the possible edit positions and, for insertions and substitutions, the possible characters (10 for digits, 26 for letters, and 33 for other characters). Deletions only account for their possible positions. This will decrease the performance, so it is recommended to use the [debounce helper](../examples/#debounce).
 
 ### levenshteinThreshold
 
 This variable defines how many characters (insertions, deletions or substitutions) the full password can differ from a dictionary word to still match it, whatever the length of the password.
-An emoji counts as one character. If several dictionary words are close enough, the most common one is matched, even if the password itself is a less common word of the same dictionary.
+An emoji counts as one character. If multiple dictionary words fall within the threshold, the matcher selects the one with the lowest estimated guess count, taking both the word's rank and the required edits into account. A much more common dictionary word may therefore be preferred over an exact match of a rare word.
 
 ### l33tMaxSubstitutions
 

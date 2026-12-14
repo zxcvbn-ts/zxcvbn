@@ -46,6 +46,89 @@ const createGetDistance = (password: string) => {
       : codePointDistance(passwordCharacters, Array.from(entry))
 }
 
+// the characters an attacker tries for an inserted or substituted character
+const DIGIT_VARIATIONS = 10
+const LETTER_VARIATIONS = 26
+const OTHER_VARIATIONS = 33
+
+const getCharacterVariations = (character: string) => {
+  if (/\d/.test(character)) {
+    return DIGIT_VARIATIONS
+  }
+  return /\p{L}/u.test(character) ? LETTER_VARIATIONS : OTHER_VARIATIONS
+}
+
+const choose = (n: number, k: number) => {
+  let result = 1
+  for (let index = 1; index <= k; index += 1) {
+    result = (result * (n - k + index)) / index
+  }
+  return result
+}
+
+// The levenshtein table of entry (rows) and word (columns), row by row: the
+// fewest edits that turn a prefix of entry into a prefix of word, and of the
+// alignments with that many edits, the fewest character variations. A
+// deletion only has to be placed, an insertion or substitution also picks
+// its character.
+// eslint-disable-next-line max-statements
+const getEditVariations = (word: string[], entry: string[]) => {
+  const columns = word.length + 1
+  const size = (entry.length + 1) * columns
+  const distances = new Int32Array(size)
+  const variations = new Float64Array(size)
+  const characterVariations = word.map(getCharacterVariations)
+  variations[0] = 1
+  for (let column = 1; column < columns; column += 1) {
+    distances[column] = column
+    variations[column] =
+      variations[column - 1] * characterVariations[column - 1]
+  }
+  for (let row = 1; row <= entry.length; row += 1) {
+    distances[row * columns] = row
+    variations[row * columns] = 1
+    for (let column = 1; column < columns; column += 1) {
+      const cell = row * columns + column
+      const above = cell - columns
+      const added = characterVariations[column - 1]
+      const isSame = entry[row - 1] === word[column - 1]
+      // a deletion, an insertion and the diagonal
+      const [distance, variation] = [
+        [distances[above] + 1, variations[above]],
+        [distances[cell - 1] + 1, variations[cell - 1] * added],
+        isSame
+          ? [distances[above - 1], variations[above - 1]]
+          : [distances[above - 1] + 1, variations[above - 1] * added],
+      ].reduce((best, candidate) =>
+        candidate[0] < best[0] ||
+        (candidate[0] === best[0] && candidate[1] < best[1])
+          ? candidate
+          : best,
+      )
+      distances[cell] = distance
+      variations[cell] = variation
+    }
+  }
+  return { distance: distances[size - 1], variations: variations[size - 1] }
+}
+
+// How many strings an attacker tries for each dictionary entry to reach word,
+// a string with as many edits from entry: where the edits go, times the
+// characters each inserts or substitutes. 1 for entry itself.
+export const getLevenshteinVariations = (word: string, entry: string) => {
+  if (word === entry) {
+    return 1
+  }
+  const wordCharacters = Array.from(word)
+  const entryCharacters = Array.from(entry)
+  const { distance, variations } = getEditVariations(
+    wordCharacters,
+    entryCharacters,
+  )
+  const length = Math.max(wordCharacters.length, entryCharacters.length)
+  return Math.max(1, choose(length, distance)) * variations
+}
+
 // A bit for each character (code point) a string contains, several characters
 // share a bit. Each character only one of two strings contains takes an edit,
 // so comparing their masks rules out most entries without the distance.
@@ -146,9 +229,12 @@ export interface FoundEntry {
   rank: number
   entry: string
   distance: number
+  // rank times getLevenshteinVariations, what the entry costs an attacker
+  guesses: number
 }
 
 interface FindInGroupOptions {
+  password: string
   group: EntriesOfLength
   entryLength: number
   threshold: number
@@ -157,9 +243,11 @@ interface FindInGroupOptions {
   found?: FoundEntry
 }
 
-// the most common entry wins, so only an entry ranked before the one already
-// found can replace it
+// The cheapest entry wins: its rank times the variations of its edits. Every
+// entry costs at least its rank, so the search stops at the first entry ranked
+// at or after the guesses of the one already found.
 const findInGroup = ({
+  password,
   group: { entries, ranks, masks },
   entryLength,
   threshold,
@@ -169,29 +257,30 @@ const findInGroup = ({
 }: FindInGroupOptions) => {
   // a larger threshold than the bits of a mask can't rule out an entry
   const maxDifferentCharacters = Math.min(Math.floor(threshold), 30)
-  const foundRank = found ? found.rank : Infinity
+  let best = found
+  let stopRank = found ? found.guesses : Infinity
   for (
     let index = 0;
-    index < entries.length && ranks[index] < foundRank;
+    index < entries.length && ranks[index] < stopRank;
     index += 1
   ) {
-    const mask = masks[index]
     if (
-      hasMoreBits(mask & ~passwordMask, maxDifferentCharacters) ||
-      hasMoreBits(passwordMask & ~mask, maxDifferentCharacters)
+      hasMoreBits(masks[index] & ~passwordMask, maxDifferentCharacters) ||
+      hasMoreBits(passwordMask & ~masks[index], maxDifferentCharacters)
     ) {
       continue
     }
-    const entryDistance = getDistance(entries[index], entryLength)
+    const entry = entries[index]
+    const entryDistance = getDistance(entry, entryLength)
     if (entryDistance <= threshold) {
-      return {
-        rank: ranks[index],
-        entry: entries[index],
-        distance: entryDistance,
+      const guesses = ranks[index] * getLevenshteinVariations(password, entry)
+      if (guesses < stopRank) {
+        best = { rank: ranks[index], entry, distance: entryDistance, guesses }
+        stopRank = guesses
       }
     }
   }
-  return found
+  return best
 }
 
 export interface FindLevenshteinDistanceResult {
@@ -199,9 +288,9 @@ export interface FindLevenshteinDistanceResult {
   levenshteinDistanceEntry: string
 }
 
-// The most common entry within the threshold, the password itself (with
-// passwordRank, its rank in the dictionary) unless a more common entry is
-// close to it
+// The cheapest entry within the threshold, the password itself (with
+// passwordRank, its rank in the dictionary) unless a close entry costs fewer
+// guesses with its edits
 export const findLevenshteinEntry = (
   password: string,
   dictionary: LevenshteinDictionary,
@@ -216,7 +305,12 @@ export const findLevenshteinEntry = (
   let found: FoundEntry | undefined =
     passwordRank === undefined
       ? undefined
-      : { rank: passwordRank, entry: password, distance: 0 }
+      : {
+          rank: passwordRank,
+          entry: password,
+          distance: 0,
+          guesses: passwordRank,
+        }
 
   const lengthDifference = (entryLength: number) =>
     Math.abs(entryLength - passwordLength)
@@ -228,6 +322,7 @@ export const findLevenshteinEntry = (
     .sort((first, second) => lengthDifference(first) - lengthDifference(second))
     .forEach((entryLength) => {
       found = findInGroup({
+        password,
         group: entriesByLength.get(entryLength)!,
         entryLength,
         threshold,
@@ -241,6 +336,7 @@ export const findLevenshteinEntry = (
 
 // the state of one password's search in findLevenshteinEntries
 interface Search {
+  password: string
   length: number
   mask: number
   getDistance: (entry: string, entryLength: number) => number
@@ -260,11 +356,13 @@ interface FindInGroupForEachOptions {
   threshold: number
 }
 
-// the rank an entry has to be before to be found by a search: that of the
-// least common entry found, Infinity while a search has found nothing
+// the rank an entry has to be before to be found by a search: every entry
+// costs at least its rank, so the guesses of the most expensive entry found,
+// Infinity while a search has found nothing
 const getStopRank = (searches: Search[]) =>
   searches.reduce(
-    (stopRank, { found }) => Math.max(stopRank, found ? found.rank : Infinity),
+    (stopRank, { found }) =>
+      Math.max(stopRank, found ? found.guesses : Infinity),
     -Infinity,
   )
 
@@ -291,12 +389,12 @@ interface FindEntryForEachOptions {
   getOrder: (search: Search) => number
 }
 
-// The most common entry wins, and of two with the same rank the one
+// The cheapest entry wins, and of two with the same guesses the one
 // findLevenshteinEntry finds first, in the group it checks first.
-const beatsFound = (search: Search, rank: number, order: number) =>
+const beatsFound = (search: Search, guesses: number, order: number) =>
   !search.found ||
-  rank < search.found.rank ||
-  (rank === search.found.rank && order < search.foundOrder)
+  guesses < search.found.guesses ||
+  (guesses === search.found.guesses && order < search.foundOrder)
 
 // checks the entry for each search, true if one of them found it
 const findEntryForEach = ({
@@ -312,6 +410,7 @@ const findEntryForEach = ({
   let foundAny = false
   for (const search of searches) {
     const order = getOrder(search)
+    // the entry costs at least its rank
     if (
       beatsFound(search, rank, order) &&
       !hasMoreBits(mask & ~search.mask, maxDifferentCharacters) &&
@@ -319,9 +418,12 @@ const findEntryForEach = ({
     ) {
       const entryDistance = search.getDistance(entry, entryLength)
       if (entryDistance <= threshold) {
-        search.found = { rank, entry, distance: entryDistance }
-        search.foundOrder = order
-        foundAny = true
+        const guesses = rank * getLevenshteinVariations(search.password, entry)
+        if (beatsFound(search, guesses, order)) {
+          search.found = { rank, entry, distance: entryDistance, guesses }
+          search.foundOrder = order
+          foundAny = true
+        }
       }
     }
   }
@@ -394,13 +496,19 @@ export const findLevenshteinEntries = (
   const searches: Search[] = passwords.map((password, index) => {
     const passwordRank = passwordRanks[index]
     return {
+      password,
       length: countCharacters(password),
       mask: getCharacterMask(password),
       getDistance: createGetDistance(password),
       found:
         passwordRank === undefined
           ? undefined
-          : { rank: passwordRank, entry: password, distance: 0 },
+          : {
+              rank: passwordRank,
+              entry: password,
+              distance: 0,
+              guesses: passwordRank,
+            },
       foundOrder: -1,
     }
   })
