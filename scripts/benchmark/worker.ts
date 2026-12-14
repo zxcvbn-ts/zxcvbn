@@ -42,11 +42,15 @@ const measureStartup = (load: () => Estimator): StartupResult => {
   }
 }
 
-const runFor = (durationMs: number, onePass: () => void) => {
+// slow scenarios can take longer than durationMs for one pass, minPasses keeps
+// enough samples that a single garbage collection doesn't decide the result
+const runFor = (durationMs: number, minPasses: number, onePass: () => void) => {
   const end = performance.now() + durationMs
+  let passes = 0
   do {
     onePass()
-  } while (performance.now() < end)
+    passes += 1
+  } while (passes < minPasses || performance.now() < end)
 }
 
 const percentile = (sorted: Float64Array, fraction: number) =>
@@ -55,16 +59,20 @@ const percentile = (sorted: Float64Array, fraction: number) =>
 const measureThroughput = (
   estimator: Estimator,
   passwords: string[],
-  { durationMs, warmupMs }: { durationMs: number; warmupMs: number },
+  {
+    durationMs,
+    warmupMs,
+    minPasses,
+  }: { durationMs: number; warmupMs: number; minPasses: number },
 ): ThroughputResult => {
-  runFor(warmupMs, () => {
+  runFor(warmupMs, 1, () => {
     passwords.forEach((password) => estimator.check(password))
   })
   collectGarbage()
 
   const timings: number[] = []
   let scoreSum = 0
-  runFor(durationMs, () => {
+  runFor(durationMs, minPasses, () => {
     passwords.forEach((password) => {
       const start = performance.now()
       const { score } = estimator.check(password)
@@ -85,7 +93,7 @@ const measureThroughput = (
 }
 
 const main = () => {
-  const [mode, targetName, scenarioName, durationMs, warmupMs] =
+  const [mode, targetName, scenarioName, durationMs, warmupMs, minPasses] =
     process.argv.slice(2)
   const target = targets.find(({ name }) => name === targetName)
   if (!target) {
@@ -101,6 +109,7 @@ const main = () => {
   return measureThroughput(target.load(), scenario.passwords, {
     durationMs: Number(durationMs),
     warmupMs: Number(warmupMs),
+    minPasses: Number(minPasses),
   })
 }
 

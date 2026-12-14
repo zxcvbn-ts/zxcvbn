@@ -35,6 +35,22 @@ describe('l33t matching', () => {
       })
       expect(new MatchL33t(emojiOptions).match({ password: '😀' })).toEqual([])
     })
+    it("doesn't search the levenshtein hits of a single character", () => {
+      // '1' stands for 'i' and 'l', both words, but a single character is
+      // never a l33t match, so their search would be wasted
+      const levenshteinOptions = new Options({
+        dictionary: { words: ['i', 'l'] },
+        useLevenshteinDistance: true,
+      })
+      const getLevenshteinDictionary = vi.spyOn(
+        levenshteinOptions.wordIndex,
+        'getLevenshteinDictionary',
+      )
+      expect(
+        new MatchL33t(levenshteinOptions).match({ password: '1' }),
+      ).toEqual([])
+      expect(getLevenshteinDictionary).not.toHaveBeenCalled()
+    })
     it("doesn't match a word with 'İ' that has no substitution", () => {
       // the '1' gets substituted, but the match on 'İstanbul' doesn't include it
       const dottedIOptions = new Options({

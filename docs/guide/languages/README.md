@@ -5,7 +5,7 @@
 Current supported languages:
 
 - Arabic
-- Chinese
+- Chinese (Simplified)
 - Croatian
 - Czech
 - Danish (Denmark)

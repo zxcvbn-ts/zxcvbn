@@ -21,8 +21,9 @@ export default (options: Options, match: MatchEstimated) => {
     warning = options.translations.warnings.sequences
   }
 
-  // Suggestions based on sequence characteristics
-  if (match.ascending) {
+  // Words in the order of their list, either way, are a sequence. Words
+  // picked in no order are only as strong as the list is long.
+  if (match.order !== 'unordered') {
     suggestions.push(options.translations.suggestions.sequences)
   } else {
     suggestions.push(options.translations.suggestions.anotherWord)

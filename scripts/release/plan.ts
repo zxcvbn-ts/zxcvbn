@@ -12,9 +12,7 @@ export interface PackageState {
 }
 
 export type QuestionKind =
-  | 'tag-not-at-head'
-  | 'on-npm-without-tag'
-  | 'latest-backwards'
+  'tag-not-at-head' | 'on-npm-without-tag' | 'latest-backwards'
 
 export interface Question {
   kind: QuestionKind

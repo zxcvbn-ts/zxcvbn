@@ -10,7 +10,7 @@
   },
   "types": "./dist/index.d.ts",
   "sideEffects": false,
-  "description": "The Chinese language package for zxcvbn-ts",
+  "description": "The Chinese (Simplified) language package for zxcvbn-ts",
   "license": "MIT",
   "homepage": "https://github.com/zxcvbn-ts/zxcvbn",
   "repository": {
@@ -32,7 +32,8 @@
     "zxcvbn",
     "language",
     "translation",
-    "chinese"
+    "chinese",
+    "simplified chinese"
   ],
   "scripts": {
     "build": "rollup -c ../../../scripts/rollup.config.mjs"

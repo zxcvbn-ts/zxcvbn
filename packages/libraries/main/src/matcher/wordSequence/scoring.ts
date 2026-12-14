@@ -1,4 +1,8 @@
-import { MatchExtended, MatchEstimated } from '../../types.ts'
+import {
+  MatchExtended,
+  MatchEstimated,
+  WordSequenceMatch,
+} from '../../types.ts'
 import utils from '../../scoring/utils.ts'
 import {
   WORD_SEQUENCE_LETTER_GAP_OPTIONS,
@@ -47,16 +51,56 @@ const separatorVariations = (separators: string[] = []) => {
   return placements * product(gaps.map((gap) => gapVariations(gap)))
 }
 
+// Picking wordCount words from a list of listSize words, repeats allowed.
+// Each order is also a pick of the looser ones, so it never costs more.
+const unorderedPicks = ({ listSize, wordCount }: WordSequenceMatch) =>
+  listSize ** wordCount
+
+// the words in list order with gaps, up or down the list
+const sortedPicks = (match: WordSequenceMatch) =>
+  Math.min(
+    utils.nCk(match.listSize + match.wordCount - 1, match.wordCount) *
+      (match.ascending ? 1 : 2),
+    unorderedPicks(match),
+  )
+
+// a run of neighbours: where it starts, how long it is and which way it goes
+const consecutivePicks = (match: WordSequenceMatch) =>
+  Math.min(
+    match.listSize * match.wordCount * (match.ascending ? 1 : 2),
+    sortedPicks(match),
+  )
+
+const picks = (match: WordSequenceMatch) => {
+  switch (match.order) {
+    case 'consecutive':
+      return consecutivePicks(match)
+    case 'sorted':
+      return sortedPicks(match)
+    case 'unordered':
+      return unorderedPicks(match)
+    default: {
+      const exhaustive: never = match.order
+      return exhaustive
+    }
+  }
+}
+
+// custom matchers registered as wordSequence may not provide the order and
+// list size, their words are only charged for their orderings
+const hasList = (
+  match: MatchExtended | MatchEstimated,
+): match is WordSequenceMatch =>
+  typeof match.order === 'string' && typeof match.listSize === 'number'
+
+const orderings = (wordCount: number) =>
+  utils.factorial(wordCount) * 2 ** (wordCount - 2)
+
 export default (match: MatchExtended | MatchEstimated): number => {
   if (match.pattern !== 'wordSequence') {
     return 0
   }
 
-  // Base guesses: factorial of word count (number of ways to order the words)
-  const baseGuesses = utils.factorial(match.wordCount)
-
-  // Additional penalty for longer sequences
-  const lengthPenalty = 2 ** (match.wordCount - 2)
-
-  return baseGuesses * lengthPenalty * separatorVariations(match.separators)
+  const guesses = hasList(match) ? picks(match) : orderings(match.wordCount)
+  return guesses * separatorVariations(match.separators)
 }
