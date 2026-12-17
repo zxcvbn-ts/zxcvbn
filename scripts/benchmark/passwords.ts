@@ -199,6 +199,14 @@ const wordSequencePasswords = (random: () => number) =>
     return joinWords(random, sequence)
   })
 
+const longWordSequences = () =>
+  [16, 32, 46].map((length) =>
+    Array.from({ length }, (_, index) => {
+      const numbers = wordLists[0]
+      return numbers[(index * 7 + Math.floor(index / 7)) % numbers.length]
+    }).join(' '),
+  )
+
 export interface Scenario {
   name: string
   description: string
@@ -234,6 +242,11 @@ export const createScenarios = (): Scenario[] => {
       description:
         '3-8 words from sequence lists: in order, random from one list, mixed lists',
       passwords: wordSequencePasswords(random),
+    },
+    {
+      name: 'longWordSequence',
+      description: '16, 32 and 46 space-separated English number words',
+      passwords: longWordSequences(),
     },
   ]
 }
