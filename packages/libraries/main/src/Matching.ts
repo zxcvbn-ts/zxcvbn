@@ -10,6 +10,7 @@ import SequenceMatcher from './matcher/sequence/matching'
 import SpatialMatcher from './matcher/spatial/matching'
 import SeparatorMatcher from './matcher/separator/matching'
 import WordSequenceMatcher from './matcher/wordSequence/matching'
+import { readWords } from './matcher/wordSequence/candidates'
 import Options from './Options'
 import WordIndex from './matcher/dictionary/WordIndex'
 
@@ -58,9 +59,13 @@ class Matching {
     })
   }
 
+  // Scoring only needs the prices of word sequences, so the checks and the
+  // repeat matcher ask for them without reading their words. Everyone else
+  // gets complete matches.
   match(
     password: string,
     givenUserInputsOptions?: UserInputsOptions,
+    { forScoring = false }: { forScoring?: boolean } = {},
   ): MatchExtended[] | Promise<MatchExtended[]> {
     const userInputsOptions = withWordIndex(givenUserInputsOptions)
     const matches: MatchExtended[] = []
@@ -115,14 +120,14 @@ class Matching {
         userInputsOptions,
         matches: matches.slice(),
       })
-      if (result instanceof Promise) {
-        return result.then((response) => {
-          add('wordSequence', response)
-          return matches
-        })
+      const addSequences = (response: MatchExtended[]) => {
+        if (!forScoring) response.forEach(readWords)
+        add('wordSequence', response)
+        return matches
       }
-      add('wordSequence', result)
-      return matches
+      return result instanceof Promise
+        ? result.then(addSequences)
+        : addSequences(result)
     }
 
     if (promises.length > 0) {

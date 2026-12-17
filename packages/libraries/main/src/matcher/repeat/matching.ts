@@ -151,7 +151,10 @@ class MatchRepeat extends MatcherBaseClass {
     if (memoizedResults.has(baseToken)) {
       return memoizedResults.get(baseToken)!
     }
-    const matches = omniMatch.match(baseToken, userInputsOptions)
+    // only the guesses of the base token are kept
+    const matches = omniMatch.match(baseToken, userInputsOptions, {
+      forScoring: true,
+    })
     let result: number | Promise<number>
     if (matches instanceof Promise) {
       result = matches.then((resolvedMatches) => {
