@@ -1,5 +1,6 @@
 import { distance } from 'fastest-levenshtein'
 import { countCharacters, isHighSurrogate } from './helper'
+import { bandedDistance } from './bandedDistance'
 
 // fastest-levenshtein compares UTF-16 code units, which would count a
 // character outside the BMP (eg. an emoji) as two edits. Such a character of
@@ -7,31 +8,11 @@ import { countCharacters, isHighSurrogate } from './helper'
 // that doesn't match anything in an entry without it.
 const PLACEHOLDER = '\uffff'
 
-// for an entry with characters outside the BMP, or the placeholder
-const codePointDistance = (first: string[], second: string[]) => {
-  let previousRow = Array.from(
-    { length: second.length + 1 },
-    (_, index) => index,
-  )
-  first.forEach((firstCharacter, firstIndex) => {
-    const row = [firstIndex + 1]
-    second.forEach((secondCharacter, secondIndex) => {
-      row.push(
-        Math.min(
-          previousRow[secondIndex + 1] + 1,
-          row[secondIndex] + 1,
-          previousRow[secondIndex] +
-            (firstCharacter === secondCharacter ? 0 : 1),
-        ),
-      )
-    })
-    previousRow = row
-  })
-  return previousRow[second.length]
-}
-
-// the distance between the password and an entry of entryLength characters
-const createGetDistance = (password: string) => {
+// The distance between the password and an entry of entryLength characters.
+// When the fast code-unit implementation cannot preserve code-point distance,
+// use the banded code-point implementation, which returns Infinity for
+// distances above the threshold.
+const createGetDistance = (password: string, threshold: number) => {
   const passwordCharacters = Array.from(password)
   const hasSurrogatePairs = password.length !== passwordCharacters.length
   const passwordCodeUnits = hasSurrogatePairs
@@ -43,7 +24,7 @@ const createGetDistance = (password: string) => {
     entry.length === entryLength &&
     !(hasSurrogatePairs && entry.includes(PLACEHOLDER))
       ? distance(passwordCodeUnits, entry)
-      : codePointDistance(passwordCharacters, Array.from(entry))
+      : bandedDistance(passwordCharacters, Array.from(entry), threshold)
 }
 
 // A bit for each character (code point) a string contains, several characters
@@ -211,7 +192,7 @@ export const findLevenshteinEntry = (
 ): FoundEntry | undefined => {
   const entriesByLength = getEntriesByLength(dictionary)
   const passwordLength = countCharacters(password)
-  const getDistance = createGetDistance(password)
+  const getDistance = createGetDistance(password, threshold)
   const passwordMask = getCharacterMask(password)
   let found: FoundEntry | undefined =
     passwordRank === undefined
@@ -396,7 +377,7 @@ export const findLevenshteinEntries = (
     return {
       length: countCharacters(password),
       mask: getCharacterMask(password),
-      getDistance: createGetDistance(password),
+      getDistance: createGetDistance(password, threshold),
       found:
         passwordRank === undefined
           ? undefined
