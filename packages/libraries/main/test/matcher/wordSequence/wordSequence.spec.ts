@@ -1,10 +1,18 @@
 import { ZxcvbnFactory } from '../../../src'
 import wordSequences from '../../../../../languages/en/src/wordSequences.json'
+import wordSequencesZh from '../../../../../languages/zh/src/wordSequences.json'
 import scoring from '../../../src/matcher/wordSequence/scoring'
 import feedback from '../../../src/matcher/wordSequence/feedback'
 import Options from '../../../src/Options'
 import utils from '../../../src/scoring/utils'
 import { WORD_SEQUENCE_SEPARATOR_CHARS } from '../../../src/data/const'
+import Matching from '../../../src/Matching'
+import Scoring from '../../../src/scoring'
+import {
+  getCandidate,
+  UNREAD,
+} from '../../../src/matcher/wordSequence/candidates'
+import { Matcher, MatcherBaseClass, MatchExtended } from '../../../src/types'
 
 describe('WordSequence Matcher', () => {
   let zxcvbn: ZxcvbnFactory
@@ -17,6 +25,111 @@ describe('WordSequence Matcher', () => {
 
     zxcvbn = new ZxcvbnFactory({
       dictionary: customDictionary,
+    })
+  })
+
+  describe('Words that start with a shorter one', () => {
+    // the words of each sequence the result is made of
+    const sequenceWords = (password: string, userInputs?: string[]) =>
+      zxcvbn
+        .check(password, userInputs)
+        .sequence.flatMap((match) =>
+          match.pattern === 'wordSequence' ? [match.words] : [],
+        )
+
+    it.each<[string, string[]]>([
+      ['nineteentwo', ['nineteen', 'two']],
+      ['twonineteen', ['two', 'nineteen']],
+      [
+        'northeast.northwest.southeast',
+        ['northeast', 'northwest', 'southeast'],
+      ],
+      // "northwest" isn't followed by a word, but ends the sequence
+      ['northeastnorthwest!', ['northeast', 'northwest']],
+    ])('should read %s as %j', (password, words) => {
+      expect(sequenceWords(password)).toEqual([words])
+    })
+
+    it('should not let a word from another list change the reading', () => {
+      // a user input "ree" follows "nineteenth", but not in the same list
+      expect(sequenceWords('nineteenThreeTwo', ['ree'])).toEqual([
+        ['nineteen', 'three', 'two'],
+      ])
+    })
+
+    it('should mix short and long words in one sequence', () => {
+      // "shisan" (13) after "er" (2), not "ershi" (20) and "san" (3)
+      const zxcvbnZh = new ZxcvbnFactory({ dictionary: { ...wordSequencesZh } })
+      const wordSequenceMatch = zxcvbnZh
+        .check('yiershisan')
+        .sequence.find((match) => match.pattern === 'wordSequence')
+
+      expect(wordSequenceMatch).toBeDefined()
+      if (wordSequenceMatch?.pattern === 'wordSequence') {
+        expect(wordSequenceMatch.words).toEqual(['yi', 'er', 'shisan'])
+      }
+    })
+
+    it('should end a sequence early when the rest is cheaper otherwise', () => {
+      // "second third" and the repeated "eleventh", not one sequence of four
+      expect(sequenceWords('secondthirdeleventheleventh')).toEqual([
+        ['second', 'third'],
+      ])
+    })
+
+    it('should keep an early ending in a short unambiguous sequence', () => {
+      expect(sequenceWords('sevenEightTwoOneSeven')).toEqual([
+        ['seven', 'eight'],
+        ['two', 'one', 'seven'],
+      ])
+    })
+
+    it('should preserve a later sequence before a separator run under budget pressure', () => {
+      const password = `${'a'.repeat(14)}oneTwo${'._'.repeat(5)}three`
+      const result = zxcvbn.check(password, ['a', 'aa'])
+
+      expect(result.score).toBe(3)
+      expect(result.sequence).toContainEqual(
+        expect.objectContaining({ pattern: 'wordSequence', token: 'oneTwo' }),
+      )
+    })
+
+    it('should explore alternate word boundaries after an ambiguous prefix', () => {
+      const password = `${'a'.repeat(24)}!nineteentwo`
+
+      expect(sequenceWords(password, ['a', 'aa'])).toContainEqual([
+        'nineteen',
+        'two',
+      ])
+    })
+
+    it('should keep a long reading when another list matches shorter words', () => {
+      const words = wordSequences['intermediateDirections-en'].flatMap((word) =>
+        Array.from({ length: 6 }, () => word),
+      )
+      expect(sequenceWords(words.join(' '))).toEqual([words])
+    })
+
+    it('should stop at the end of a consecutive run', () => {
+      const words = sequenceWords(
+        'one two three four five six ten nine eight seven',
+      )
+      expect(words).toEqual([
+        ['one', 'two', 'three', 'four', 'five', 'six'],
+        ['ten', 'nine', 'eight', 'seven'],
+      ])
+    })
+
+    it('should stay fast when every position holds several words', () => {
+      // every "-teen" word starts with a shorter one
+      const teens = ['nineteen', 'seventeen', 'eighteen', 'sixteen', 'fourteen']
+      const result = zxcvbn.check(
+        [...teens, ...teens.reverse(), ...teens.slice(1)].join(''),
+      )
+      expect(result.calcTime).toBeLessThan(1000)
+      expect(
+        result.sequence.some((match) => match.pattern === 'wordSequence'),
+      ).toBe(true)
     })
   })
 
@@ -93,6 +206,43 @@ describe('WordSequence Matcher', () => {
         expect(wordSequenceMatch.wordCount).toBe(3)
       }
     })
+
+    it.each([
+      ['sevenNineteenTwo', ['seven', 'nineteen', 'two']],
+      ['seven.nineteen.two', ['seven', 'nineteen', 'two']],
+      ['sevenEighteenTwo', ['seven', 'eighteen', 'two']],
+      ['sixSeventeenTwo', ['six', 'seventeen', 'two']],
+      // "nineteenth" would leave "ree"
+      ['nineteenThreeTwo', ['nineteen', 'three', 'two']],
+      ['nineteenthree', ['nineteen', 'three']],
+      ['fourteenthree', ['fourteen', 'three']],
+    ])(
+      'should read the whole word in %s, not a shorter word it starts with',
+      (password, words) => {
+        const wordSequenceMatch = zxcvbn
+          .check(password)
+          .sequence.find((match) => match.pattern === 'wordSequence')
+
+        expect(wordSequenceMatch).toBeDefined()
+        if (wordSequenceMatch?.pattern === 'wordSequence') {
+          expect(wordSequenceMatch.words).toEqual(words)
+        }
+      },
+    )
+
+    it.each(['fourthree', 'fourThree', 'sevenThirteen'])(
+      'should still read %s as cardinals, not as an ordinal and a rest',
+      (password) => {
+        const wordSequenceMatch = zxcvbn
+          .check(password)
+          .sequence.find((match) => match.pattern === 'wordSequence')
+
+        expect(wordSequenceMatch).toBeDefined()
+        if (wordSequenceMatch?.pattern === 'wordSequence') {
+          expect(wordSequenceMatch.dictionaryName).toBe('cardinalNumbers-en')
+        }
+      },
+    )
 
     it('should detect space-separated cardinal number sequences', () => {
       const result = zxcvbn.check('ten eleven twelve')
@@ -601,8 +751,115 @@ describe('WordSequence Matcher', () => {
     })
   })
 
+  describe('Candidates', () => {
+    const password = 'one two three four five six seven eight'
+    const matchesOf = (forScoring: boolean) => {
+      const options = new Options({ dictionary: { ...wordSequences } })
+      const matches = new Matching(options).match(password, undefined, {
+        forScoring,
+      }) as MatchExtended[]
+      return {
+        options,
+        matches,
+        sequences: matches.filter((match) => match.pattern === 'wordSequence'),
+      }
+    }
+
+    it('should read the words of every sequence it hands out', () => {
+      const { sequences } = matchesOf(false)
+      expect(sequences.length).toBeGreaterThan(1)
+      sequences.forEach((match) => {
+        expect(match.words).toHaveLength(match.wordCount)
+        expect(match.separators).toHaveLength(match.wordCount - 1)
+      })
+    })
+
+    it('should price a copy of a match it hands out by the copy', () => {
+      const { sequences } = matchesOf(false)
+      const [match] = sequences
+      if (match.pattern !== 'wordSequence') throw new Error('no sequence')
+      expect(getCandidate(match)).toBeUndefined()
+      // a custom matcher's copy, from a longer list
+      const copy = { ...match, listSize: match.listSize * 10 }
+      expect(getCandidate(copy)).toBeUndefined()
+      expect(scoring(copy)).toBeGreaterThan(scoring(match))
+    })
+
+    it('should only read the words of the sequences scoring picks', () => {
+      const { options, matches, sequences } = matchesOf(true)
+      const { sequence } = new Scoring(options).mostGuessableMatchSequence(
+        password,
+        matches,
+      )
+      const picked = sequence.filter(
+        (match) => match.pattern === 'wordSequence',
+      )
+      expect(picked).toHaveLength(1)
+      expect(getCandidate(picked[0])).toBeUndefined()
+      expect(picked[0]).toMatchObject({
+        words: password.split(' '),
+        separators: Array(7).fill(' '),
+      })
+      sequences
+        .filter((match) => !picked.some((pick) => pick === match))
+        .forEach((match) => {
+          expect(match.words).toBe(UNREAD)
+        })
+    })
+
+    it('should score a custom match by its public fields only', () => {
+      // a custom matcher's match, with fields the built-in matcher uses
+      // internally
+      const customMatcher = (extra: object): Matcher => ({
+        Matching: class extends MatcherBaseClass {
+          match({ password: given }: { password: string }) {
+            return given === 'foobar'
+              ? [
+                  {
+                    pattern: 'wordSequence',
+                    i: 0,
+                    j: 5,
+                    token: 'foobar',
+                    words: ['foo', 'bar'],
+                    wordCount: 2,
+                    separators: [''],
+                    dictionaryName: 'custom',
+                    ascending: true,
+                    order: 'consecutive',
+                    listSize: 10,
+                    ...extra,
+                  } as MatchExtended,
+                ]
+              : []
+          }
+        },
+        feedback: () => ({ warning: null, suggestions: [] }),
+        scoring: () => 0,
+      })
+      const guesses = (extra: object) =>
+        new ZxcvbnFactory({}, { custom: customMatcher(extra) }).check('foobar')
+          .guesses
+      const plain = guesses({})
+      expect(guesses({ baseGuesses: 100 })).toBe(plain)
+      expect(guesses({ separatorVariations: 3 })).toBe(plain)
+    })
+  })
+
   describe('User Inputs', () => {
     const userInputs = ['Hans', 'Florian', 'Zimmer']
+
+    it('should keep both readings of user inputs with spaces', () => {
+      // the shortest words read "qux" + "zap fiz", the longest "qux zap" +
+      // "fiz", the same words joined by spaces but different sequences
+      const wordSequenceMatch = zxcvbn
+        .check('qux zap fiz', ['qux zap', 'fiz', 'zap fiz', 'qux'])
+        .sequence.find((match) => match.pattern === 'wordSequence')
+
+      expect(wordSequenceMatch).toBeDefined()
+      if (wordSequenceMatch?.pattern === 'wordSequence') {
+        expect(wordSequenceMatch.words).toEqual(['qux zap', 'fiz'])
+      }
+    })
 
     it.each<[string, string[]]>([
       ['HansFlorianZimmer', ['hans', 'florian', 'zimmer']],

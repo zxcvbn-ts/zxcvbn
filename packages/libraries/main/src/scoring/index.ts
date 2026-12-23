@@ -5,6 +5,7 @@ import { MatchExtended, BruteForceMatch, MatchEstimated } from '../types'
 import Options from '../Options'
 import { bruteforceGuesses } from '../matcher/bruteforce/scoring'
 import { isSurrogatePairAt } from '../utils/helper'
+import { readWords } from '../matcher/wordSequence/candidates'
 
 // a slot in the search holds either an estimated match or, for a bruteforce
 // match, just its start index. Bruteforce candidates are rated as numbers
@@ -356,6 +357,8 @@ export default class Scoring {
               this.password,
             )
           : bestMatch
+      // like bruteforce matches, word sequences are only completed once picked
+      readWords(match)
       optimalMatchSequence.unshift(match)
       endIndex = match.i - 1
       sequenceLength -= 1

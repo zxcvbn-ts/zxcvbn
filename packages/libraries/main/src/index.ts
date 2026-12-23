@@ -68,7 +68,9 @@ class ZxcvbnFactory {
   private getMatches(password: string, userInputs?: (string | number)[]) {
     const userInputsOptions = this.options.getUserInputsOptions(userInputs)
 
-    return this.matching.match(password, userInputsOptions)
+    return this.matching.match(password, userInputsOptions, {
+      forScoring: true,
+    })
   }
 
   public check(password: string, userInputs?: (string | number)[]) {
