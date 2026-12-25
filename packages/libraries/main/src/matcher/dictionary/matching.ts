@@ -6,7 +6,11 @@ import {
 } from '../../utils/levenshtein'
 import { DictionaryNames, DictionaryMatch, MatcherBaseClass } from '../../types'
 import { DictionaryHit, DictionaryMatchOptions } from './types'
-import { countCharacters, toLowerCase } from '../../utils/helper'
+import {
+  countCharacters,
+  isDictionaryNamed,
+  toLowerCase,
+} from '../../utils/helper'
 import WordIndex from './WordIndex'
 import WordRanges from './WordRanges'
 
@@ -54,6 +58,11 @@ const combineLevenshteinDictionaries = (
   getRank: (entry) => first.getRank(entry) ?? second.getRank(entry),
 })
 
+// Diceware scores ignore rank. Skip approximate matching for these lists
+// so a close match with a higher guess estimate can't replace an exact match.
+const searchesCloseWords = (dictionaryName: string) =>
+  !isDictionaryNamed(dictionaryName, 'diceware')
+
 // The userInputs dictionary of the options with the user inputs on top. Keyed
 // by both word indexes, which are rebuilt whenever their words change.
 const userInputsLevenshteinCache = new WeakMap<
@@ -86,9 +95,8 @@ const getUserInputsLevenshteinDictionary = (
   return dictionary
 }
 
-// A more common entry close to the full password beats the password itself,
-// even if the dictionary contains it. Finding the password itself is an exact
-// match, not a levenshtein one.
+// A close entry replaces an exact match only if it costs fewer guesses
+// after accounting for the edits. The exact match wins ties.
 const addLevenshteinHit = (
   hits: DictionaryHit[],
   dictionaryName: string,
@@ -103,6 +111,7 @@ const addLevenshteinHit = (
       rank: found.rank,
       levenshteinDistance: found.distance,
       levenshteinDistanceEntry: found.entry,
+      levenshteinVariations: found.variations,
     })
   } else if (rank !== undefined) {
     hits.push({ dictionaryName: dictionaryName as DictionaryNames, rank })
@@ -230,6 +239,7 @@ class MatchDictionary extends MatcherBaseClass {
       (dictionaryName, dictionary, maxWordSize) => {
         const rank = dictionary.getRank(usedPassword)
         const found =
+          !searchesCloseWords(dictionaryName) ||
           passwordLength - maxWordSize > levenshteinThreshold
             ? undefined
             : findLevenshteinEntry(
@@ -261,6 +271,7 @@ class MatchDictionary extends MatcherBaseClass {
         )
         // the search skips each password too long for an entry by itself
         const foundForEach =
+          !searchesCloseWords(dictionaryName) ||
           shortestLength - maxWordSize > levenshteinThreshold
             ? []
             : findLevenshteinEntries(

@@ -171,6 +171,7 @@ export interface Estimate {
   baseGuesses?: number
   uppercaseVariations?: number
   l33tVariations?: number
+  levenshteinVariations?: number
 }
 
 export type MatchEstimated = MatchExtended & Estimate
@@ -241,7 +242,7 @@ export interface OptionsType {
    */
   dictionary?: OptionsDictionary
   /**
-   * @description Defines if the levenshtein algorithm should be used. This will be only used on the complete password and not on parts of it. This will decrease the calcTime a bit but will significantly improve the password check. The recommended sets are found in @zxcvbn-ts/language-common and @zxcvbn-ts/language-en.
+   * @description Enables Levenshtein matching for the full password only. The guess estimate accounts for both the dictionary word's rank and the required edits. Enabling this option increases calculation time. The recommended sets are found in @zxcvbn-ts/language-common and @zxcvbn-ts/language-en.
    * @default false
    */
   useLevenshteinDistance?: boolean
@@ -350,6 +351,8 @@ export interface DictionaryScoringExtras {
   baseGuesses: number
   uppercaseVariations: number
   l33tVariations: number
+  // only for a match with levenshteinDistanceEntry
+  levenshteinVariations?: number
 }
 
 export interface ZxcvbnResult {
