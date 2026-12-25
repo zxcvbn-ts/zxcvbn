@@ -498,6 +498,7 @@ describe('l33t matching', () => {
           l33t: true,
           levenshteinDistance: 2,
           levenshteinDistanceEntry: 'computer',
+          levenshteinVariations: 36 * 26 * 33,
           subs: [
             { letter: 'c', substitution: '(' },
             { letter: 'u', substitution: '|_|' },
@@ -519,6 +520,7 @@ describe('l33t matching', () => {
           l33t: true,
           levenshteinDistance: 2,
           levenshteinDistanceEntry: 'long',
+          levenshteinVariations: 6 * 26 * 26,
           subs: [
             { letter: 'l', substitution: '1' },
             { letter: 'b', substitution: '8' },
@@ -541,6 +543,7 @@ describe('l33t matching', () => {
           l33t: true,
           levenshteinDistance: 2,
           levenshteinDistanceEntry: 'que',
+          levenshteinVariations: 3 * 26 * 26,
           subs: [{ letter: 'q', substitution: '9' }],
           subDisplay: '9 -> q',
         })
@@ -559,6 +562,7 @@ describe('l33t matching', () => {
           l33t: true,
           levenshteinDistance: 2,
           levenshteinDistanceEntry: 'oldani',
+          levenshteinVariations: 21 * 26 * 33,
           subs: [
             { letter: 'l', substitution: '1' },
             { letter: 'o', substitution: '0' },
@@ -580,6 +584,7 @@ describe('l33t matching', () => {
           l33t: true,
           levenshteinDistance: 2,
           levenshteinDistanceEntry: 'ilani',
+          levenshteinVariations: 21 * 26 * 33,
           subs: [
             { letter: 'i', substitution: '1' },
             { letter: 'l', substitution: '1' },

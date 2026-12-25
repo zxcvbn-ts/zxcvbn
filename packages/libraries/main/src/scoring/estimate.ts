@@ -83,6 +83,9 @@ const getGuesses = (options: Options, match: EstimatedMatch) => {
     match.baseGuesses = estimationResult.baseGuesses
     match.uppercaseVariations = estimationResult.uppercaseVariations
     match.l33tVariations = estimationResult.l33tVariations
+    if (estimationResult.levenshteinVariations !== undefined) {
+      match.levenshteinVariations = estimationResult.levenshteinVariations
+    }
     return estimationResult.calculation
   }
   return 0
