@@ -1,0 +1,57 @@
+export default {
+  warnings: {
+    straightRow: 'Madaling hulaan ang magkakatabing key sa keyboard.',
+    keyPattern: 'Madaling hulaan ang maiikling pattern sa keyboard.',
+    simpleRepeat: 'Madaling hulaan ang paulit-ulit na letra tulad ng "aaa".',
+    extendedRepeat:
+      'Madaling hulaan ang paulit-ulit na pattern tulad ng "abcabcabc".',
+    sequences:
+      'Madaling hulaan ang magkakasunod na letra o numero tulad ng "abc".',
+    recentYears: 'Madaling hulaan ang mga nagdaang taon.',
+    dates: 'Madaling hulaan ang mga petsa.',
+    topTen: 'Isa ito sa mga pinakaginagamit na password.',
+    topHundred: 'Madalas gamitin ang password na ito.',
+    common: 'Karaniwan ang password na ito.',
+    similarToCommon: 'Kahawig ito ng isang karaniwang password.',
+    wordByItself: 'Madaling hulaan ang iisang salita.',
+    namesByThemselves: 'Madaling hulaan ang iisang pangalan o apelyido.',
+    commonNames: 'Madaling hulaan ang mga karaniwang pangalan at apelyido.',
+    userInputs:
+      'Huwag gumamit ng personal na impormasyon o ng impormasyong galing sa page na ito.',
+    pwned: 'Lumabas na ang password mo sa isang data breach sa internet.',
+  },
+  suggestions: {
+    l33t: 'Iwasan ang mga halatang kapalit ng letra tulad ng "@" para sa "a".',
+    reverseWords: 'Iwasan ang mga karaniwang salitang binaligtad.',
+    allUppercase: 'Gawing malaki ang ilang letra, pero huwag lahat.',
+    capitalization: 'Huwag lang ang unang letra ang gawing malaki.',
+    dates: 'Iwasan ang mga petsa at taong may kinalaman sa iyo.',
+    recentYears: 'Iwasan ang mga nagdaang taon.',
+    associatedYears: 'Iwasan ang mga taong may kinalaman sa iyo.',
+    sequences: 'Iwasan ang magkakasunod na letra o numero.',
+    repeated: 'Iwasan ang paulit-ulit na salita at letra.',
+    longerKeyboardPattern:
+      'Gumamit ng mas mahabang pattern sa keyboard at ilang beses na ibahin ang direksyon.',
+    anotherWord: 'Magdagdag ng mga salitang hindi karaniwan.',
+    useWords: 'Gumamit ng maraming salita, pero iwasan ang mga kilalang linya.',
+    noNeed:
+      'Puwedeng maging malakas ang password kahit walang simbolo, numero, o malaking letra.',
+    pwned: 'Kung ginagamit mo rin ito sa ibang account, palitan mo na.',
+  },
+  timeEstimation: {
+    ltSecond: 'wala pang isang segundo',
+    second: '{base} segundo',
+    seconds: '{base} segundo',
+    minute: '{base} minuto',
+    minutes: '{base} minuto',
+    hour: '{base} oras',
+    hours: '{base} oras',
+    day: '{base} araw',
+    days: '{base} araw',
+    month: '{base} buwan',
+    months: '{base} buwan',
+    year: '{base} taon',
+    years: '{base} taon',
+    centuries: 'ilang siglo',
+  },
+}
