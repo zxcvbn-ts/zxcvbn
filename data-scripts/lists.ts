@@ -615,6 +615,24 @@ export default {
       },
     },
   },
+  'fil': {
+    commonWords: {
+      source:
+        'https://raw.githubusercontent.com/midnightcake/filipino-password-words/main/commonWords.txt',
+    },
+    firstnames: {
+      source:
+        'https://raw.githubusercontent.com/midnightcake/filipino-password-words/main/firstnames.txt',
+    },
+    lastnames: {
+      source:
+        'https://raw.githubusercontent.com/midnightcake/filipino-password-words/main/lastnames.txt',
+    },
+    passwords: {
+      source:
+        'https://raw.githubusercontent.com/midnightcake/filipino-password-words/main/passwords.txt',
+    },
+  },
   'common': {
     passwords: {
       generator: PasswordGenerator,
