@@ -12,6 +12,7 @@ Current supported languages:
 - Dutch (Belgium)
 - English
 - Farsi (Persian)
+- Filipino
 - Finnish
 - French
 - German

@@ -1,5 +1,10 @@
 import { ZxcvbnFactory } from '../../../src'
 import wordSequences from '../../../../../languages/en/src/wordSequences.json'
+import filCommonWords from '../../../../../languages/fil/src/commonWords.json'
+import filFirstnames from '../../../../../languages/fil/src/firstnames.json'
+import filLastnames from '../../../../../languages/fil/src/lastnames.json'
+import filPasswords from '../../../../../languages/fil/src/passwords.json'
+import filWordSequences from '../../../../../languages/fil/src/wordSequences.json'
 import scoring from '../../../src/matcher/wordSequence/scoring'
 import feedback from '../../../src/matcher/wordSequence/feedback'
 import Options from '../../../src/Options'
@@ -105,6 +110,31 @@ describe('WordSequence Matcher', () => {
       if (wordSequenceMatch?.pattern === 'wordSequence') {
         expect(wordSequenceMatch.words).toEqual(['ten', 'eleven', 'twelve'])
         expect(wordSequenceMatch.wordCount).toBe(3)
+      }
+    })
+  })
+
+  describe('Filipino Spanish cardinal numbers', () => {
+    it('should detect a Spanish-number sequence from the Filipino pack', () => {
+      const filipino = new ZxcvbnFactory({
+        dictionary: {
+          'commonWords-fil': filCommonWords,
+          'firstnames-fil': filFirstnames,
+          'lastnames-fil': filLastnames,
+          'passwords-fil': filPasswords,
+          ...filWordSequences,
+        },
+      })
+      const result = filipino.check('unoDosTres')
+      const wordSequenceMatch = result.sequence.find(
+        (match) => match.pattern === 'wordSequence',
+      )
+
+      expect(wordSequenceMatch).toBeDefined()
+      if (wordSequenceMatch?.pattern === 'wordSequence') {
+        expect(wordSequenceMatch.words).toEqual(['uno', 'dos', 'tres'])
+        expect(wordSequenceMatch.wordCount).toBe(3)
+        expect(wordSequenceMatch.dictionaryName).toBe('cardinalNumbers-fil-es')
       }
     })
   })
